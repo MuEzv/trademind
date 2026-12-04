@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env.local
+.env.*.local
+# Real broker exports stay local; only synthetic fixtures are committed.
+tests/fixtures/private/
+*.csv
+!tests/fixtures/*.csv
