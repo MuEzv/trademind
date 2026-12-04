@@ -1,0 +1,67 @@
+import type { Bar } from './bars';
+import { nyDateTime } from '../core/time';
+
+export class MarketDataError extends Error {
+  constructor(
+    public kind: 'AUTH' | 'RATE_LIMIT' | 'HTTP' | 'NETWORK',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+interface AlpacaBar {
+  t: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+/** Alpaca's free plan cannot query the most recent 15 minutes of SIP data. */
+const RECENT_LIMIT_MS = 16 * 60_000;
+
+/**
+ * Fetch 1-minute SIP bars for one New York trading day (04:00–20:00 ET)
+ * through the local /alpaca dev proxy, which adds the API keys.
+ */
+export async function fetchAlpacaMinuteBars(symbol: string, date: string): Promise<Bar[]> {
+  const start = nyDateTime(date, 4, 0);
+  const end = Math.min(nyDateTime(date, 20, 0), Date.now() - RECENT_LIMIT_MS);
+  if (end <= start) return [];
+
+  const bars: Bar[] = [];
+  let pageToken: string | null = null;
+  do {
+    const params = new URLSearchParams({
+      timeframe: '1Min',
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+      feed: 'sip',
+      adjustment: 'raw',
+      limit: '10000',
+      sort: 'asc',
+    });
+    if (pageToken) params.set('page_token', pageToken);
+
+    let res: Response;
+    try {
+      res = await fetch(`/alpaca/v2/stocks/${encodeURIComponent(symbol)}/bars?${params}`);
+    } catch (e) {
+      throw new MarketDataError('NETWORK', `无法连接行情服务：${(e as Error).message}`);
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new MarketDataError('AUTH', 'Alpaca API key 无效或未配置（检查 .env.local 并重启 npm run dev）');
+    }
+    if (res.status === 429) throw new MarketDataError('RATE_LIMIT', 'Alpaca 请求过于频繁，请稍后再试');
+    if (!res.ok) throw new MarketDataError('HTTP', `行情请求失败：HTTP ${res.status}`);
+
+    const json = (await res.json()) as { bars: AlpacaBar[] | null; next_page_token: string | null };
+    for (const b of json.bars ?? []) {
+      bars.push({ time: Math.floor(Date.parse(b.t) / 1000), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
+    }
+    pageToken = json.next_page_token;
+  } while (pageToken);
+  return bars;
+}

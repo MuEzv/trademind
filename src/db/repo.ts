@@ -1,0 +1,69 @@
+import type { ParseResult } from '../core/types';
+import { WEBULL_PARSER_VERSION } from '../parsers/webull';
+import { db, type ImportBatch } from './db';
+
+/** Write a parsed file. Fills already stored (same id) are skipped. */
+export async function commitImport(result: ParseResult, batchId: string, fileName: string): Promise<ImportBatch> {
+  return db.transaction('rw', db.batches, db.rawRows, db.fills, async () => {
+    const ids = result.fills.map((f) => f.id);
+    const existing = new Set((await db.fills.bulkGet(ids)).filter(Boolean).map((f) => f!.id));
+    const fresh = result.fills.filter((f) => !existing.has(f.id));
+    const times = result.fills.map((f) => f.time);
+    const batch: ImportBatch = {
+      id: batchId,
+      broker: 'WEBULL',
+      fileName,
+      parserVersion: WEBULL_PARSER_VERSION,
+      rowCount: result.rowCount,
+      fillCount: result.fills.length,
+      newFillCount: fresh.length,
+      duplicateCount: result.fills.length - fresh.length,
+      skippedCount: result.skipped.length,
+      errorCount: result.errors.length,
+      firstTime: times.length ? Math.min(...times) : null,
+      lastTime: times.length ? Math.max(...times) : null,
+      createdAt: Date.now(),
+    };
+    await db.batches.put(batch);
+    await db.rawRows.bulkAdd(result.rawRows.map((r) => ({ batchId, row: r.row, cells: r.cells })));
+    await db.fills.bulkAdd(fresh);
+    return batch;
+  });
+}
+
+/** Count how many parsed fills are already stored (for the import preview). */
+export async function countExisting(result: ParseResult): Promise<number> {
+  const found = await db.fills.bulkGet(result.fills.map((f) => f.id));
+  return found.filter(Boolean).length;
+}
+
+/** Remove a batch and the fills it introduced. */
+export async function deleteBatch(batchId: string): Promise<void> {
+  await db.transaction('rw', db.batches, db.rawRows, db.fills, async () => {
+    await db.fills.where('batchId').equals(batchId).delete();
+    await db.rawRows.where('batchId').equals(batchId).delete();
+    await db.batches.delete(batchId);
+  });
+}
+
+export async function exportAll(): Promise<string> {
+  const [batches, fills, settings] = await Promise.all([db.batches.toArray(), db.fills.toArray(), db.settings.toArray()]);
+  return JSON.stringify({ format: 'trademind-export', version: 1, exportedAt: new Date().toISOString(), batches, fills, settings }, null, 2);
+}
+
+export async function importAll(json: string): Promise<number> {
+  const data = JSON.parse(json);
+  if (data?.format !== 'trademind-export' || data.version !== 1) throw new Error('不是 TradeMind 导出文件，或版本不兼容');
+  await db.transaction('rw', db.batches, db.fills, db.settings, async () => {
+    await db.batches.bulkPut(data.batches ?? []);
+    await db.fills.bulkPut(data.fills ?? []);
+    await db.settings.bulkPut(data.settings ?? []);
+  });
+  return (data.fills ?? []).length;
+}
+
+export async function clearAll(): Promise<void> {
+  await db.transaction('rw', [db.batches, db.rawRows, db.fills, db.candles, db.settings], async () => {
+    await Promise.all([db.batches.clear(), db.rawRows.clear(), db.fills.clear(), db.candles.clear(), db.settings.clear()]);
+  });
+}

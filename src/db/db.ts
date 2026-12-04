@@ -1,0 +1,86 @@
+import Dexie, { type Table } from 'dexie';
+import type { OptionFill } from '../core/types';
+import type { Bar } from '../market/bars';
+
+export interface ImportBatch {
+  id: string;
+  broker: 'WEBULL';
+  fileName: string;
+  parserVersion: number;
+  rowCount: number;
+  fillCount: number;
+  newFillCount: number;
+  duplicateCount: number;
+  skippedCount: number;
+  errorCount: number;
+  firstTime: number | null;
+  lastTime: number | null;
+  createdAt: number;
+}
+
+export interface RawRow {
+  id?: number;
+  batchId: string;
+  row: number;
+  cells: string[];
+}
+
+export interface CandleCache {
+  /** `${symbol}|${YYYY-MM-DD}` */
+  key: string;
+  symbol: string;
+  date: string;
+  bars: Bar[];
+  fetchedAt: number;
+  /** True once the trading day is over, so the cache never needs refreshing */
+  complete: boolean;
+}
+
+export interface Settings {
+  thresholdPct: number;
+  afterExitMinutes: number;
+  feePerContract: string;
+  defaultInterval: 1 | 5;
+  showExtendedHours: boolean;
+  /** SPX ÷ SPY, used to draw SPXW strikes on the SPY proxy chart */
+  spxSpyRatio: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  thresholdPct: 0.1,
+  afterExitMinutes: 30,
+  feePerContract: '0',
+  defaultInterval: 1,
+  showExtendedHours: false,
+  spxSpyRatio: 10,
+};
+
+class TradeMindDb extends Dexie {
+  batches!: Table<ImportBatch, string>;
+  rawRows!: Table<RawRow, number>;
+  fills!: Table<OptionFill, string>;
+  candles!: Table<CandleCache, string>;
+  settings!: Table<{ key: string; value: Settings }, string>;
+
+  constructor() {
+    super('trademind');
+    this.version(1).stores({
+      batches: 'id, createdAt',
+      rawRows: '++id, batchId',
+      fills: 'id, batchId, time',
+      candles: 'key, symbol, date',
+      settings: 'key',
+    });
+  }
+}
+
+export const db = new TradeMindDb();
+
+export async function loadSettings(): Promise<Settings> {
+  const row = await db.settings.get('settings');
+  return { ...DEFAULT_SETTINGS, ...row?.value };
+}
+
+export async function saveSettings(value: Settings): Promise<void> {
+  await db.settings.put({ key: 'settings', value });
+}

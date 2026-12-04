@@ -1,0 +1,186 @@
+import { useEffect, useState } from 'react';
+import type { ParseResult } from '../core/types';
+import { nyDate } from '../core/time';
+import { db, type ImportBatch } from '../db/db';
+import { commitImport, countExisting, deleteBatch } from '../db/repo';
+import { isWebullExport, parseWebullCsv } from '../parsers/webull';
+import { useApp } from './App';
+
+interface Preview {
+  fileName: string;
+  batchId: string;
+  result: ParseResult;
+  existing: number;
+}
+
+function groupReasons(list: { reason: string }[]) {
+  const m = new Map<string, number>();
+  list.forEach((i) => m.set(i.reason, (m.get(i.reason) ?? 0) + 1));
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+export function ImportPage() {
+  const { reload, openReplay } = useApp();
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [batches, setBatches] = useState<ImportBatch[]>([]);
+  const [drag, setDrag] = useState(false);
+
+  const loadBatches = () => db.batches.orderBy('createdAt').reverse().toArray().then(setBatches);
+  useEffect(() => {
+    loadBatches();
+  }, []);
+
+  async function handleFile(file: File) {
+    setError(null);
+    setPreview(null);
+    const text = await file.text();
+    if (!isWebullExport(text)) {
+      setError('这个文件看起来不是 Webull 的订单记录 CSV（缺少“代码 / 方向 / 已成交 / 成交均价 / 成交时间”等列）。');
+      return;
+    }
+    const batchId = crypto.randomUUID();
+    const result = parseWebullCsv(text, batchId);
+    setPreview({ fileName: file.name, batchId, result, existing: await countExisting(result) });
+  }
+
+  async function confirm() {
+    if (!preview) return;
+    setBusy(true);
+    try {
+      await commitImport(preview.result, preview.batchId, preview.fileName);
+      setPreview(null);
+      await Promise.all([reload(), loadBatches()]);
+      const last = preview.result.fills.reduce((m, f) => Math.max(m, f.time), 0);
+      if (last) openReplay(nyDate(last));
+    } catch (e) {
+      setError(`导入失败：${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(b: ImportBatch) {
+    if (!confirmDialog(`删除导入批次“${b.fileName}”？这会删除该批次新增的 ${b.newFillCount} 笔成交。`)) return;
+    await deleteBatch(b.id);
+    await Promise.all([reload(), loadBatches()]);
+  }
+
+  const r = preview?.result;
+  return (
+    <div className="page narrow">
+      <h1>导入 Webull 期权记录</h1>
+      <p className="muted">
+        在 Webull App 的历史订单页导出 CSV，拖到下面。文件只在本机解析，不会上传。
+      </p>
+
+      <label
+        className={`dropzone ${drag ? 'drag' : ''}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDrag(true);
+        }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDrag(false);
+          const f = e.dataTransfer.files[0];
+          if (f) handleFile(f);
+        }}
+      >
+        <input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
+        <strong>拖入 CSV 文件</strong>
+        <span className="muted">或点击选择文件</span>
+      </label>
+
+      {error && <div className="alert">{error}</div>}
+
+      {preview && r && (
+        <section className="card">
+          <h2>导入预览 · {preview.fileName}</h2>
+          <div className="stats-row">
+            <Stat label="总行数" value={r.rowCount} />
+            <Stat label="有效成交" value={r.fills.length} />
+            <Stat label="新增" value={r.fills.length - preview.existing} accent />
+            <Stat label="已存在（跳过）" value={preview.existing} />
+            <Stat label="未成交 / 非期权" value={r.skipped.length} />
+            <Stat label="错误" value={r.errors.length} warn={r.errors.length > 0} />
+          </div>
+          {r.skipped.length > 0 && (
+            <p className="muted small">
+              跳过原因：{groupReasons(r.skipped).map(([k, n]) => `${k} ${n} 行`).join('，')}
+            </p>
+          )}
+          {r.errors.length > 0 && (
+            <details open>
+              <summary>错误明细（{r.errors.length}）</summary>
+              <ul className="small">
+                {r.errors.slice(0, 30).map((e) => (
+                  <li key={e.row}>第 {e.row} 行：{e.reason}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <div className="actions">
+            <button className="primary" disabled={busy || r.fills.length === 0} onClick={confirm}>
+              {busy ? '导入中…' : `确认导入 ${r.fills.length - preview.existing} 笔新成交`}
+            </button>
+            <button onClick={() => setPreview(null)}>取消</button>
+          </div>
+        </section>
+      )}
+
+      <section className="card">
+        <h2>已导入的批次</h2>
+        {batches.length === 0 ? (
+          <p className="muted">还没有导入任何文件。</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>文件</th>
+                <th>导入时间</th>
+                <th>日期范围</th>
+                <th>新增成交</th>
+                <th>重复</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {batches.map((b) => (
+                <tr key={b.id}>
+                  <td>{b.fileName}</td>
+                  <td>{new Date(b.createdAt).toLocaleString()}</td>
+                  <td>{b.firstTime ? `${nyDate(b.firstTime)} ~ ${nyDate(b.lastTime!)}` : '—'}</td>
+                  <td>{b.newFillCount}</td>
+                  <td>{b.duplicateCount}</td>
+                  <td>
+                    <button className="link danger" onClick={() => remove(b)}>
+                      删除
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function confirmDialog(msg: string) {
+  return window.confirm(msg);
+}
+
+function Stat({ label, value, accent, warn }: { label: string; value: number | string; accent?: boolean; warn?: boolean }) {
+  return (
+    <div className={`stat ${accent ? 'accent' : ''} ${warn ? 'warn' : ''}`}>
+      <div className="stat-value">{value}</div>
+      <div className="stat-label">{label}</div>
+    </div>
+  );
+}
+
+export { Stat };
