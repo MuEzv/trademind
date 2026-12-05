@@ -3,6 +3,7 @@ import { nyClock } from '../core/time';
 import type { OptionTrade } from '../engine/pairing';
 import type { Quadrant, TradeVerdict, Verdict } from '../engine/verdict';
 import { chartSymbolFor } from '../market/proxy';
+import { tr } from '../i18n';
 
 /*
  * The replay chart uses three separate colour channels so they never collide:
@@ -55,11 +56,15 @@ export function contractLong(t: OptionTrade): string {
 }
 
 export function biasLabel(t: OptionTrade): string {
-  return t.bias === 'BULLISH' ? '看涨' : '看跌';
+  return t.bias === 'BULLISH' ? tr().common.bullish : tr().common.bearish;
+}
+
+export function biasArrow(t: OptionTrade): string {
+  return t.bias === 'BULLISH' ? tr().common.bullArrow : tr().common.bearArrow;
 }
 
 export function actionLabel(t: OptionTrade): string {
-  const verb = t.direction === 'LONG' ? '买入' : '卖出开仓';
+  const verb = t.direction === 'LONG' ? tr().trade.buy : tr().trade.sellOpen;
   return `${verb} ${t.contract.optionType === 'CALL' ? 'Call' : 'Put'}`;
 }
 
@@ -69,60 +74,74 @@ export function holdMinutes(t: OptionTrade): number | null {
 
 export function duration(mins: number | null): string {
   if (mins === null) return '—';
-  if (mins < 60) return `${mins} 分钟`;
-  return `${Math.floor(mins / 60)} 小时 ${mins % 60} 分`;
+  if (mins < 60) return tr().common.minutes(mins);
+  return tr().common.hoursMinutes(Math.floor(mins / 60), mins % 60);
 }
 
-export const VERDICT_LABEL: Record<Verdict, string> = {
-  RIGHT: '方向对',
-  WRONG: '方向错',
-  FLAT: '横盘',
-  NO_DATA: '无行情',
+/** Display label for an emotion tag or time bucket id (ids are stored in Chinese). */
+export const tagLabel = (id: string) => tr().tag[id] ?? id;
+export const timeBucketLabel = (id: string) => (tr().timeBucket as Record<string, string>)[id] ?? id;
+
+/** Labels read the current language on every access, so these work like plain lookup tables. */
+export const VERDICT_LABEL = {} as Record<Verdict, string>;
+for (const v of ['RIGHT', 'WRONG', 'FLAT', 'NO_DATA'] as Verdict[]) {
+  Object.defineProperty(VERDICT_LABEL, v, { get: () => tr().verdict[v], enumerable: true });
+}
+
+const QUADRANT_STYLE: Record<Quadrant, { icon: string; color: string }> = {
+  RIGHT_WIN: { icon: '✅', color: VERDICT_COLOR.RIGHT },
+  RIGHT_LOSS: { icon: '⚠️', color: VERDICT_COLOR.RIGHT },
+  WRONG_WIN: { icon: '🍀', color: VERDICT_COLOR.WRONG },
+  WRONG_LOSS: { icon: '❌', color: VERDICT_COLOR.WRONG },
+  FLAT_WIN: { icon: '➖', color: VERDICT_COLOR.FLAT },
+  FLAT_LOSS: { icon: '➖', color: VERDICT_COLOR.FLAT },
 };
 
-export const QUADRANT_INFO: Record<Quadrant, { label: string; icon: string; color: string; hint: string }> = {
-  RIGHT_WIN: { label: '方向对 · 赚钱', icon: '✅', color: VERDICT_COLOR.RIGHT, hint: '判断和执行都对。' },
-  RIGHT_LOSS: {
-    label: '方向对 · 亏钱',
-    icon: '⚠️',
-    color: VERDICT_COLOR.RIGHT,
-    hint: '方向看对了还亏，常见原因：时间价值损耗、合约太虚、隐含波动率下降、进场太晚或止盈太早。',
-  },
-  WRONG_WIN: { label: '方向错 · 赚钱', icon: '🍀', color: VERDICT_COLOR.WRONG, hint: '方向错了却赚钱，多半是运气或及时止损后的反弹，不可复制。' },
-  WRONG_LOSS: { label: '方向错 · 亏钱', icon: '❌', color: VERDICT_COLOR.WRONG, hint: '方向判断错误。看看这些交易有没有共同点。' },
-  FLAT_WIN: { label: '横盘 · 赚钱', icon: '➖', color: VERDICT_COLOR.FLAT, hint: '标的几乎没动，盈亏来自期权价格波动。' },
-  FLAT_LOSS: { label: '横盘 · 亏钱', icon: '➖', color: VERDICT_COLOR.FLAT, hint: '标的几乎没动，亏损多来自时间价值和买卖价差。' },
-};
+export const QUADRANT_INFO = Object.fromEntries(
+  (Object.keys(QUADRANT_STYLE) as Quadrant[]).map((q) => [
+    q,
+    {
+      ...QUADRANT_STYLE[q],
+      get label() {
+        return tr().quadrant[q].label;
+      },
+      get hint() {
+        return tr().quadrant[q].hint;
+      },
+    },
+  ]),
+) as Record<Quadrant, { label: string; icon: string; color: string; hint: string }>;
 
 /** One-sentence plain-language description of a trade. */
-export function describeTrade(t: OptionTrade, v: TradeVerdict | undefined, spxSpyRatio: number): string {
+export function describeTrade(t: OptionTrade, v: TradeVerdict | undefined, spxSpyRatio: number, afterExitMinutes = 30): string {
+  const m = tr().recap;
   const cs = chartSymbolFor(t.contract.underlying, spxSpyRatio);
-  const qty = t.quantity;
   const kind = t.contract.optionType === 'CALL' ? 'Call' : 'Put';
-  const action = t.direction === 'LONG' ? `买了 ${qty} 张 ${t.contract.strike} ${kind}` : `卖出开仓 ${qty} 张 ${t.contract.strike} ${kind}`;
-  let s = `${nyClock(t.openedAt)} 你${biasLabel(t)} ${t.contract.underlying}，${action}，均价 ${price(t.avgEntry)}。`;
-  if (t.closedAt === null) return s + '目前仍未平仓。';
+  const action = t.direction === 'LONG' ? m.bought(t.quantity, t.contract.strike, kind) : m.soldOpen(t.quantity, t.contract.strike, kind);
+  let s = m.open(nyClock(t.openedAt), biasLabel(t), t.contract.underlying, action, price(t.avgEntry));
+  if (t.closedAt === null) return s + m.stillOpen;
 
-  const mins = holdMinutes(t);
+  const dur = duration(holdMinutes(t));
   if (v && v.movePct !== null) {
-    const proxy = cs.isProxy ? `（近似 ${t.contract.underlying}）` : '';
-    s += `持有 ${duration(mins)}，${cs.symbol}${proxy} ${v.movePct >= 0 ? '涨' : '跌'}了 ${Math.abs(v.movePct).toFixed(2)}%，`;
+    const proxy = cs.isProxy ? m.proxy(t.contract.underlying) : '';
+    s += m.moved(dur, cs.symbol, proxy, v.movePct >= 0, Math.abs(v.movePct).toFixed(2));
   } else {
-    s += `持有 ${duration(mins)}，`;
+    s += m.held(dur);
   }
+  const win = Number(t.pnl) >= 0;
+  const amt = money(Math.abs(Number(t.pnl))).replace('+', '');
   if (t.status === 'EXPIRED') {
-    const how = t.settlement
-      ? `按到期现金结算，估算 ${t.contract.underlying} 收盘约 ${t.settlement}，每张结算 ${price(t.avgExit)}`
-      : '按作废（价值 0）计算';
-    s += `持有到到期，${how}，${Number(t.pnl) >= 0 ? '赚' : '亏'}了 ${money(Math.abs(Number(t.pnl))).replace('+', '')}。`;
+    const how = t.settlement ? m.settledHow(t.contract.underlying, t.settlement, price(t.avgExit)) : m.worthlessHow;
+    s += m.expiredResult(how, win, amt);
   } else {
-    s += `你以 ${price(t.avgExit)} 平仓，${Number(t.pnl) >= 0 ? '赚' : '亏'}了 ${money(Math.abs(Number(t.pnl))).replace('+', '')}。`;
+    s += m.closedResult(price(t.avgExit), win, amt);
   }
-  if (v?.quadrant) s += ` ${QUADRANT_INFO[v.quadrant].label}。`;
+  if (v?.quadrant) s += m.quadrant(QUADRANT_INFO[v.quadrant].label);
   if (v?.afterExitMovePct !== null && v?.afterExitMovePct !== undefined && t.status !== 'EXPIRED') {
     const sameWay = (t.bias === 'BULLISH' ? 1 : -1) * v.afterExitMovePct;
-    if (sameWay > 0.1) s += ` 平仓后 30 分钟标的继续往你判断的方向走了 ${Math.abs(v.afterExitMovePct).toFixed(2)}%，可能平早了。`;
-    else if (sameWay < -0.1) s += ` 平仓后标的反向走了 ${Math.abs(v.afterExitMovePct).toFixed(2)}%，跑得及时。`;
+    const p = Math.abs(v.afterExitMovePct).toFixed(2);
+    if (sameWay > 0.1) s += m.tooEarly(afterExitMinutes, p);
+    else if (sameWay < -0.1) s += m.goodExit(p);
   }
   return s;
 }
@@ -130,10 +149,10 @@ export function describeTrade(t: OptionTrade, v: TradeVerdict | undefined, spxSp
 /** Exit column text: average exit, or the expiration outcome. */
 export function exitLabel(t: OptionTrade): string {
   if (t.status !== 'EXPIRED') return price(t.avgExit);
-  return t.settlement ? `${price(t.avgExit)}（到期结算）` : '0（到期）';
+  return t.settlement ? tr().trade.exitSettled(price(t.avgExit)) : tr().trade.exitExpired;
 }
 
 /** Badge text for a trade held to expiration. */
 export function expiryBadge(t: OptionTrade): string {
-  return t.settlement ? `到期现金结算（估算 ${t.contract.underlying}≈${t.settlement}）` : '到期作废（推断）';
+  return t.settlement ? tr().trade.badgeSettled(t.contract.underlying, t.settlement) : tr().trade.badgeExpired;
 }

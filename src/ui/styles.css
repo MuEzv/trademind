@@ -141,6 +141,14 @@ main { min-height: calc(100vh - 100px); }
 
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
+/* ---------- Language switch ---------- */
+.lang-switch { margin-left: auto; display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+.lang-switch button { white-space: nowrap; border: 0; background: none; padding: 3px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; min-height: 0; }
+.lang-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.lang-row h2 { margin: 0; }
+.lang-row .lang-switch { margin-left: 0; }
+.lang-switch button.active { background: var(--line); color: var(--text); }
+
 /* ---------- Notes & emotion tags ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .note-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -183,6 +191,9 @@ main { min-height: calc(100vh - 100px); }
   }
   .topbar nav.tabbar button.active { background: none; color: var(--accent); }
   .tab-icon { display: block; }
+  .topbar { justify-content: space-between; }
+  .lang-switch button { min-height: 32px; padding: 0 12px; }
+  .brand span { display: none; } /* tab bar already names the page */
   .tab-label { display: none; }
   .tab-label-short { display: inline; }
   main { min-height: 0; }

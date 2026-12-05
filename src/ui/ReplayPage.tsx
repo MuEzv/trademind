@@ -15,7 +15,9 @@ import {
   VERDICT_COLOR,
   VERDICT_LABEL,
   actionLabel,
+  biasArrow,
   biasLabel,
+  tagLabel,
   contractLong,
   describeTrade,
   duration,
@@ -30,9 +32,12 @@ import {
 import { ReplayChart } from './ReplayChart';
 import { NoteEditor } from './NoteEditor';
 import { Term } from './Term';
+import { useT } from '../i18n';
 
 export function ReplayPage() {
   const { trades, settings, verdicts, mergeVerdicts, replayTarget, notes } = useApp();
+  const tx = useT();
+  const r = tx.replay;
 
   const days = useMemo(() => {
     const m = new Map<string, { pnl: number; count: number }>();
@@ -126,18 +131,18 @@ export function ReplayPage() {
   const selected = shownTrades.find((t) => t.id === selectedId) ?? null;
   const cs = symbol ? chartSymbolFor(shownTrades[0]?.contract.underlying ?? symbol, settings.spxSpyRatio) : null;
 
-  if (trades.length === 0) return <p className="muted page">还没有交易记录，先去“导入”页导入 Webull CSV。</p>;
+  if (trades.length === 0) return <p className="muted page">{r.empty}</p>;
 
   return (
     <div className="replay">
       <aside className="days">
-        <div className="days-title">交易日（{days.length}）</div>
+        <div className="days-title">{r.days(days.length)}</div>
         {days.map(([d, info]) => (
           <button key={d} className={`day ${d === date ? 'active' : ''}`} onClick={() => { setDate(d); setSelectedId(null); }}>
             <span className="day-date">{d}</span>
             <span className="day-date-short">{d.slice(5)}</span>
             <span className={pnlClass(info.pnl)}>{money(info.pnl)}</span>
-            <span className="muted small">{info.count} 笔</span>
+            <span className="muted small">{tx.common.trades(info.count)}</span>
           </button>
         ))}
       </aside>
@@ -156,49 +161,54 @@ export function ReplayPage() {
           <div className="tabs">
             {[1, 5].map((i) => (
               <button key={i} className={interval === i ? 'active' : ''} onClick={() => setInterval(i as 1 | 5)}>
-                {i} 分钟
+                {r.interval(i)}
               </button>
             ))}
             <label className="check">
-              <input type="checkbox" checked={extended} onChange={(e) => setExtended(e.target.checked)} /> 盘前盘后
+              <input type="checkbox" checked={extended} onChange={(e) => setExtended(e.target.checked)} /> {r.extended}
             </label>
           </div>
         </div>
         {cs?.isProxy && (
           <p className="note">
-            <Term k="SPY近似">此图以 {cs.symbol} 近似 {shownTrades[0]?.contract.underlying}</Term>，行权价线按 ÷{cs.ratio} 换算，仅供参考。
+            <Term k="SPY近似">{r.proxyNote(cs.symbol, shownTrades[0]?.contract.underlying ?? '')}</Term>
+            {r.proxyNoteTail(cs.ratio)}
           </p>
         )}
         <div className="legend small legend-compact">
-          <span style={{ color: BULL }}>▲ 看涨</span>
-          <span style={{ color: BEAR }}>▼ 看跌</span>
-          <span style={{ color: EXIT_COLOR }}>● 平仓</span>
-          <span style={{ color: VERDICT_COLOR.RIGHT }}>━ 对</span>
-          <span style={{ color: VERDICT_COLOR.WRONG }}>━ 错</span>
-          <span style={{ color: VERDICT_COLOR.FLAT }}>━ 横盘</span>
-          <span>虚线 = 亏</span>
+          <span style={{ color: BULL }}>{tx.common.bullArrow}</span>
+          <span style={{ color: BEAR }}>{tx.common.bearArrow}</span>
+          <span style={{ color: EXIT_COLOR }}>{r.legendShort.exit}</span>
+          <span style={{ color: VERDICT_COLOR.RIGHT }}>{r.legendShort.right}</span>
+          <span style={{ color: VERDICT_COLOR.WRONG }}>{r.legendShort.wrong}</span>
+          <span style={{ color: VERDICT_COLOR.FLAT }}>{r.legendShort.flat}</span>
+          <span>{r.legendShort.dashed}</span>
         </div>
         <div className="legend small legend-full">
-          <span className="legend-group">订单：</span>
-          <span style={{ color: BULL }}>▲ 看涨开仓（买 <Term k="Call" /> / 卖 <Term k="Put" />）</span>
-          <span style={{ color: BEAR }}>▼ 看跌开仓（买 Put / 卖 Call）</span>
-          <span style={{ color: EXIT_COLOR }}>● 平仓</span>
-          <span style={{ color: EXPIRED_COLOR }}>● 到期</span>
+          <span className="legend-group">{r.legendOrders}</span>
+          <span style={{ color: BULL }}>
+            {r.legendBullOpen[0]}<Term k="Call" />{r.legendBullOpen[1]}<Term k="Put" />{r.legendBullOpen[2]}
+          </span>
+          <span style={{ color: BEAR }}>{r.legendBearOpen}</span>
+          <span style={{ color: EXIT_COLOR }}>{r.legendExit}</span>
+          <span style={{ color: EXPIRED_COLOR }}>{r.legendExpired}</span>
         </div>
         <div className="legend small legend-full">
-          <span className="legend-group">连线（<Term k="方向判定">判定</Term>）：</span>
-          <span style={{ color: VERDICT_COLOR.RIGHT }}>━ 方向对</span>
-          <span style={{ color: VERDICT_COLOR.WRONG }}>━ 方向错</span>
-          <span style={{ color: VERDICT_COLOR.FLAT }}>━ 横盘</span>
-          <span>实线 = 赚钱 · 虚线 = 亏钱</span>
+          <span className="legend-group">
+            {r.legendLines[0]}<Term k="方向判定">{r.legendLines[1]}</Term>{r.legendLines[2]}
+          </span>
+          <span style={{ color: VERDICT_COLOR.RIGHT }}>{r.legendRight}</span>
+          <span style={{ color: VERDICT_COLOR.WRONG }}>{r.legendWrong}</span>
+          <span style={{ color: VERDICT_COLOR.FLAT }}>{r.legendFlat}</span>
+          <span>{r.legendStyle}</span>
         </div>
 
         {error ? (
           <div className="alert">{error}</div>
         ) : bars === null ? (
-          <div className="chart placeholder">加载行情中…</div>
+          <div className="chart placeholder">{r.loadingBars}</div>
         ) : bars.length === 0 ? (
-          <div className="chart placeholder">这一天没有 {symbol} 的行情数据</div>
+          <div className="chart placeholder">{r.noBars(symbol ?? '')}</div>
         ) : (
           <ReplayChart
             bars={bars}
@@ -226,16 +236,16 @@ export function ReplayPage() {
               )}
               {selected.status === 'EXPIRED' && <span className="badge gray">{expiryBadge(selected)}</span>}
             </div>
-            <p className="sentence">{describeTrade(selected, verdicts.get(selected.id), settings.spxSpyRatio)}</p>
+            <p className="sentence">{describeTrade(selected, verdicts.get(selected.id), settings.spxSpyRatio, settings.afterExitMinutes)}</p>
             {verdicts.get(selected.id)?.quadrant && (
               <p className="muted small">{QUADRANT_INFO[verdicts.get(selected.id)!.quadrant!].hint}</p>
             )}
             <div className="legs small">
               {selected.entries.map((l, i) => (
-                <span key={`e${i}`}>开 {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
+                <span key={`e${i}`}>{tx.trade.open} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
               ))}
               {selected.exits.map((l, i) => (
-                <span key={`x${i}`}>{l.synthetic ? '到期' : '平'} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
+                <span key={`x${i}`}>{l.synthetic ? tx.trade.expired : tx.trade.close} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
               ))}
             </div>
             <NoteEditor tradeId={selected.id} />
@@ -245,7 +255,7 @@ export function ReplayPage() {
         {/* Phone: one card per trade; the selected card expands with its recap */}
         <div className="trade-cards">
           <div className="trade-cards-head muted small">
-            <span>{shownTrades.length} 笔交易 · 点卡片在图上定位</span>
+            <span>{r.cardsHead(shownTrades.length)}</span>
           </div>
           {shownTrades.map((t) => {
             const v = verdicts.get(t.id);
@@ -264,7 +274,7 @@ export function ReplayPage() {
                 <div className="tc-row">
                   <span className="tc-main">
                     <span className="muted">{nyClock(t.openedAt)}</span>
-                    <strong style={{ color: t.bias === 'BULLISH' ? BULL : BEAR }}>{t.bias === 'BULLISH' ? '▲ 看涨' : '▼ 看跌'}</strong>
+                    <strong style={{ color: t.bias === 'BULLISH' ? BULL : BEAR }}>{biasArrow(t)}</strong>
                     <span>{t.contract.strike} {t.contract.optionType === 'CALL' ? 'Call' : 'Put'}</span>
                   </span>
                   <strong className={pnlClass(t.pnl)}>{money(t.pnl)}</strong>
@@ -281,14 +291,14 @@ export function ReplayPage() {
                 {n && !isSel && <NoteSummary tags={n.tags} note={n.note} />}
                 {isSel && (
                   <>
-                    <p className="tc-recap">{describeTrade(t, v, settings.spxSpyRatio)}</p>
+                    <p className="tc-recap">{describeTrade(t, v, settings.spxSpyRatio, settings.afterExitMinutes)}</p>
                     {v?.quadrant && <p className="muted small tc-hint">{QUADRANT_INFO[v.quadrant].hint}</p>}
                     <div className="legs small">
                       {t.entries.map((l, i) => (
-                        <span key={`e${i}`}>开 {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
+                        <span key={`e${i}`}>{tx.trade.open} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
                       ))}
                       {t.exits.map((l, i) => (
-                        <span key={`x${i}`}>{l.synthetic ? '到期' : '平'} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
+                        <span key={`x${i}`}>{l.synthetic ? tx.trade.expired : tx.trade.close} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
                       ))}
                     </div>
                   </>
@@ -303,17 +313,17 @@ export function ReplayPage() {
         <table className="table trades">
           <thead>
             <tr>
-              <th>开仓</th>
-              <th><Term k="方向判定">方向</Term></th>
-              <th>操作</th>
-              <th>合约</th>
-              <th>张数</th>
-              <th>开 / 平均价</th>
-              <th>持有</th>
-              <th>盈亏</th>
-              <th>标的变动</th>
-              <th>判定</th>
-              <th>标签</th>
+              <th>{r.col.open}</th>
+              <th><Term k="方向判定">{r.col.bias}</Term></th>
+              <th>{r.col.action}</th>
+              <th>{r.col.contract}</th>
+              <th>{r.col.qty}</th>
+              <th>{r.col.prices}</th>
+              <th>{r.col.hold}</th>
+              <th>{r.col.pnl}</th>
+              <th>{r.col.move}</th>
+              <th>{r.col.verdict}</th>
+              <th>{r.col.tags}</th>
             </tr>
           </thead>
           <tbody>
@@ -327,7 +337,7 @@ export function ReplayPage() {
                   onClick={() => setSelectedId(t.id)}
                 >
                   <td>{nyClock(t.openedAt)}</td>
-                  <td style={{ color: t.bias === 'BULLISH' ? BULL : BEAR }}>{t.bias === 'BULLISH' ? '▲ 看涨' : '▼ 看跌'}</td>
+                  <td style={{ color: t.bias === 'BULLISH' ? BULL : BEAR }}>{biasArrow(t)}</td>
                   <td>{actionLabel(t)}</td>
                   <td>{contractLong(t)}</td>
                   <td>{t.quantity}</td>
@@ -365,7 +375,7 @@ function NoteSummary({ tags, note }: { tags: string[]; note: string }) {
   return (
     <span className="note-summary small">
       {tags.map((t) => (
-        <span key={t} className="tag-chip on static">{t}</span>
+        <span key={t} className="tag-chip on static">{tagLabel(t)}</span>
       ))}
       {note && <span className="muted note-text">{note}</span>}
     </span>

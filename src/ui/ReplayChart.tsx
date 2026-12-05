@@ -27,6 +27,7 @@ import {
   contractShort,
   money,
 } from './format';
+import { tr, useLang } from '../i18n';
 
 interface Props {
   bars: Bar[];
@@ -60,6 +61,7 @@ interface Base {
 export function ReplayChart({ bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [base, setBase] = useState<Base | null>(null);
+  const lang = useLang(); // chart labels are drawn on canvas: redraw marks when the language changes
 
   // 1. The chart and its candles. Rebuilt (and the view reset) only when the data itself changes,
   //    so zooming / panning survives selection and verdict updates.
@@ -168,7 +170,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
           shape: 'circle',
           color: dim(leg.synthetic ? EXPIRED_COLOR : EXIT_COLOR, selected),
           size: compact ? 0.6 : selected ? 1.5 : 0.8,
-          text: selected ? `${leg.synthetic ? '到期 ' : ''}${pnlText}` : '',
+          text: selected ? `${leg.synthetic ? tr().trade.chartExpired : ''}${pnlText}` : '',
         });
       });
 
@@ -207,7 +209,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
           lineStyle: LineStyle.Dashed,
           lineWidth: 1,
           axisLabelVisible: true,
-          title: `行权价 ${sel.contract.strike}${strikeRatio !== 1 ? ' (≈)' : ''}`,
+          title: `${tr().trade.chartStrike} ${sel.contract.strike}${strikeRatio !== 1 ? ' (≈)' : ''}`,
         })
       : null;
 
@@ -236,7 +238,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
       if (strike) candles.removePriceLine(strike);
       lines.forEach((l) => chart.removeSeries(l));
     };
-  }, [base, bars, trades, verdicts, selectedId, onSelect, strikeRatio, interval]);
+  }, [base, bars, trades, verdicts, selectedId, onSelect, strikeRatio, interval, lang]);
 
   // 3. Phone only: when a trade is picked, zoom to it. Runs on selection change, never on its own.
   useEffect(() => {

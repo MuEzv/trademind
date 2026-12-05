@@ -5,6 +5,7 @@ import { db, type ImportBatch } from '../db/db';
 import { commitImport, countExisting, deleteBatch } from '../db/repo';
 import { isWebullExport, parseWebullCsv } from '../parsers/webull';
 import { useApp } from './App';
+import { useT } from '../i18n';
 
 interface Preview {
   fileName: string;
@@ -21,6 +22,8 @@ function groupReasons(list: { reason: string }[]) {
 
 export function ImportPage() {
   const { reload, openReplay } = useApp();
+  const t = useT();
+  const m = t.importPage;
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,14 +41,14 @@ export function ImportPage() {
     try {
       const text = await file.text();
       if (!isWebullExport(text)) {
-        setError('这个文件看起来不是 Webull 的订单记录 CSV（缺少“代码 / 方向 / 已成交 / 成交均价 / 成交时间”等列）。');
+        setError(m.notWebull);
         return;
       }
       const batchId = newId();
       const result = parseWebullCsv(text, batchId);
       setPreview({ fileName: file.name, batchId, result, existing: await countExisting(result) });
     } catch (e) {
-      setError(`读取文件失败：${(e as Error).message}`);
+      setError(m.readFailed((e as Error).message));
     }
   }
 
@@ -59,14 +62,14 @@ export function ImportPage() {
       const last = preview.result.fills.reduce((m, f) => Math.max(m, f.time), 0);
       if (last) openReplay(nyDate(last));
     } catch (e) {
-      setError(`导入失败：${(e as Error).message}`);
+      setError(m.importFailed((e as Error).message));
     } finally {
       setBusy(false);
     }
   }
 
   async function remove(b: ImportBatch) {
-    if (!confirmDialog(`删除导入批次“${b.fileName}”？这会删除该批次新增的 ${b.newFillCount} 笔成交。`)) return;
+    if (!confirmDialog(m.confirmDelete(b.fileName, b.newFillCount))) return;
     await deleteBatch(b.id);
     await Promise.all([reload(), loadBatches()]);
   }
@@ -74,9 +77,9 @@ export function ImportPage() {
   const r = preview?.result;
   return (
     <div className="page narrow">
-      <h1>导入 Webull 期权记录</h1>
+      <h1>{m.title}</h1>
       <p className="muted">
-        在 Webull App 的历史订单页导出 CSV，拖到下面或点选文件。文件只在本机解析，不会上传。
+        {m.intro}
       </p>
 
       <label
@@ -103,64 +106,64 @@ export function ImportPage() {
             if (f) handleFile(f);
           }}
         />
-        <strong className="desktop-only">拖入 CSV 文件</strong>
-        <span className="muted desktop-only">或点击选择文件</span>
-        <strong className="mobile-only">选择 Webull 期权订单 CSV</strong>
-        <span className="muted small mobile-only">从“文件”App 或下载目录选取 · 只在本机解析</span>
-        <span className="button primary mobile-only">选择文件</span>
+        <strong className="desktop-only">{m.dropTitle}</strong>
+        <span className="muted desktop-only">{m.dropSub}</span>
+        <strong className="mobile-only">{m.pickTitle}</strong>
+        <span className="muted small mobile-only">{m.pickSub}</span>
+        <span className="button primary mobile-only">{m.pickButton}</span>
       </label>
 
       {error && <div className="alert">{error}</div>}
 
       {preview && r && (
         <section className="card">
-          <h2>导入预览 · {preview.fileName}</h2>
+          <h2>{m.preview(preview.fileName)}</h2>
           <div className="stats-row">
-            <Stat label="总行数" value={r.rowCount} />
-            <Stat label="有效成交" value={r.fills.length} />
-            <Stat label="新增" value={r.fills.length - preview.existing} accent />
-            <Stat label="已存在（跳过）" value={preview.existing} />
-            <Stat label="未成交 / 非期权" value={r.skipped.length} />
-            <Stat label="错误" value={r.errors.length} warn={r.errors.length > 0} />
+            <Stat label={m.statRows} value={r.rowCount} />
+            <Stat label={m.statFills} value={r.fills.length} />
+            <Stat label={m.statNew} value={r.fills.length - preview.existing} accent />
+            <Stat label={m.statExisting} value={preview.existing} />
+            <Stat label={m.statSkipped} value={r.skipped.length} />
+            <Stat label={m.statErrors} value={r.errors.length} warn={r.errors.length > 0} />
           </div>
           {r.skipped.length > 0 && (
             <p className="muted small">
-              跳过原因：{groupReasons(r.skipped).map(([k, n]) => `${k} ${n} 行`).join('，')}
+              {m.skipReasons}{groupReasons(r.skipped).map(([k, n]) => m.reasonCount(k, n)).join(m.listSep)}
             </p>
           )}
           {r.errors.length > 0 && (
             <details open>
-              <summary>错误明细（{r.errors.length}）</summary>
+              <summary>{m.errorDetails(r.errors.length)}</summary>
               <ul className="small">
                 {r.errors.slice(0, 30).map((e) => (
-                  <li key={e.row}>第 {e.row} 行：{e.reason}</li>
+                  <li key={e.row}>{m.rowError(e.row, e.reason)}</li>
                 ))}
               </ul>
             </details>
           )}
           <div className="actions">
             <button className="primary" disabled={busy || r.fills.length === 0} onClick={confirm}>
-              {busy ? '导入中…' : `确认导入 ${r.fills.length - preview.existing} 笔新成交`}
+              {busy ? m.importing : m.confirm(r.fills.length - preview.existing)}
             </button>
-            <button onClick={() => setPreview(null)}>取消</button>
+            <button onClick={() => setPreview(null)}>{t.common.cancel}</button>
           </div>
         </section>
       )}
 
       <section className="card">
-        <h2>已导入的批次</h2>
+        <h2>{m.batches}</h2>
         {batches.length === 0 ? (
-          <p className="muted">还没有导入任何文件。</p>
+          <p className="muted">{m.noBatches}</p>
         ) : (
           <div className="table-scroll">
           <table className="table">
             <thead>
               <tr>
-                <th>文件</th>
-                <th>导入时间</th>
-                <th>日期范围</th>
-                <th>新增成交</th>
-                <th>重复</th>
+                <th>{m.colFile}</th>
+                <th>{m.colTime}</th>
+                <th>{m.colRange}</th>
+                <th>{m.colNew}</th>
+                <th>{m.colDup}</th>
                 <th />
               </tr>
             </thead>
@@ -174,7 +177,7 @@ export function ImportPage() {
                   <td>{b.duplicateCount}</td>
                   <td>
                     <button className="link danger" onClick={() => remove(b)}>
-                      删除
+                      {t.common.delete}
                     </button>
                   </td>
                 </tr>

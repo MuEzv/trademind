@@ -5,14 +5,18 @@ import { summarize, summarizeByTag, type AccuracyBucket } from '../engine/stats'
 import { evaluateAll } from '../market/evaluate';
 import { useApp } from './App';
 import { Stat } from './ImportPage';
-import { BEAR, BULL, QUADRANT_INFO, contractLong, money, pnlClass, ratio, biasLabel } from './format';
+import { BEAR, BULL, QUADRANT_INFO, tagLabel, timeBucketLabel, contractLong, money, pnlClass, ratio, biasLabel } from './format';
 import { nyClock } from '../core/time';
 import { Term } from './Term';
+import { useT } from '../i18n';
+import { UNTAGGED } from '../engine/stats';
 
 type Range = 'all' | '7' | '30' | string; // string = YYYY-MM
 
 export function SummaryPage() {
   const { trades, verdicts, mergeVerdicts, settings, openReplay, notes } = useApp();
+  const tx = useT();
+  const m = tx.summary;
   const [range, setRange] = useState<Range>('all');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +40,7 @@ export function SummaryPage() {
   const evaluated = useMemo(() => inRange.map((trade) => ({ trade, verdict: verdicts.get(trade.id) ?? null })), [inRange, verdicts]);
   const s = useMemo(() => summarize(evaluated), [evaluated]);
   const byTag = useMemo(() => summarizeByTag(evaluated, (id) => notes.get(id)?.tags ?? []), [evaluated, notes]);
-  const anyTagged = byTag.some((r) => r.tag !== '未标记');
+  const anyTagged = byTag.some((r) => r.tag !== UNTAGGED);
   const judgedCount = evaluated.filter((e) => e.trade.pnl !== null && e.verdict).length;
   const missing = s.count - judgedCount;
 
@@ -59,11 +63,11 @@ export function SummaryPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>汇总</h1>
+        <h1>{m.title}</h1>
         <select value={range} onChange={(e) => setRange(e.target.value)}>
-          <option value="all">全部</option>
-          <option value="7">最近 7 天</option>
-          <option value="30">最近 30 天</option>
+          <option value="all">{m.rangeAll}</option>
+          <option value="7">{m.range7}</option>
+          <option value="30">{m.range30}</option>
           {months.map((m) => (
             <option key={m} value={m}>
               {m}
@@ -76,13 +80,13 @@ export function SummaryPage() {
         <div className="card notice">
           {progress ? (
             <>
-              正在拉取行情并判定方向… {progress.done}/{progress.total} 天
-              <button className="link" onClick={() => (stopRef.current = true)}>停止</button>
+              {m.evaluating(progress.done, progress.total)}
+              <button className="link" onClick={() => (stopRef.current = true)}>{m.stop}</button>
             </>
           ) : (
             <>
-              有 {missing} 笔交易还没有方向判定（需要拉取当天行情，已拉过的会缓存）。
-              <button className="primary" onClick={runEvaluation}>拉取行情并判定</button>
+              {m.missing(missing)}
+              <button className="primary" onClick={runEvaluation}>{m.evaluate}</button>
             </>
           )}
           {error && <div className="alert">{error}</div>}
@@ -90,23 +94,23 @@ export function SummaryPage() {
       )}
 
       <div className="stats-row">
-        <Stat label="交易笔数" value={s.count} />
-        <Stat label="总盈亏" value={money(s.totalPnl)} />
-        <Stat label="胜率" value={ratio(s.winRate)} />
-        <Stat label="平均盈利" value={money(s.avgWin)} />
-        <Stat label="平均亏损" value={money(s.avgLoss)} />
+        <Stat label={m.statCount} value={s.count} />
+        <Stat label={m.statPnl} value={money(s.totalPnl)} />
+        <Stat label={m.statWinRate} value={ratio(s.winRate)} />
+        <Stat label={m.statAvgWin} value={money(s.avgWin)} />
+        <Stat label={m.statAvgLoss} value={money(s.avgLoss)} />
       </div>
 
       <div className="grid2">
         <section className="card">
-          <h2><Term k="方向判定">方向准确率</Term></h2>
-          <BiasRow label="▲ 看涨" color={BULL} b={s.bias.BULLISH} />
-          <BiasRow label="▼ 看跌" color={BEAR} b={s.bias.BEARISH} />
-          <p className="muted small">准确率 = 方向对 ÷（方向对 + 方向错），横盘和无行情不计入。</p>
+          <h2><Term k="方向判定">{m.accuracy}</Term></h2>
+          <BiasRow label={tx.common.bullArrow} color={BULL} b={s.bias.BULLISH} />
+          <BiasRow label={tx.common.bearArrow} color={BEAR} b={s.bias.BEARISH} />
+          <p className="muted small">{m.accuracyNote}</p>
         </section>
 
         <section className="card">
-          <h2>四格分类</h2>
+          <h2>{m.quadrants}</h2>
           <div className="quadrants">
             {(['RIGHT_WIN', 'RIGHT_LOSS', 'WRONG_WIN', 'WRONG_LOSS', 'FLAT_WIN', 'FLAT_LOSS'] as Quadrant[]).map((q) => (
               <button
@@ -117,7 +121,7 @@ export function SummaryPage() {
                 title={QUADRANT_INFO[q].hint}
               >
                 <div>{QUADRANT_INFO[q].icon} {QUADRANT_INFO[q].label}</div>
-                <div className="quad-num">{s.quadrants[q].count} 笔</div>
+                <div className="quad-num">{tx.common.trades(s.quadrants[q].count)}</div>
                 <div className={pnlClass(s.quadrants[q].pnl)}>{money(s.quadrants[q].pnl)}</div>
               </button>
             ))}
@@ -127,8 +131,8 @@ export function SummaryPage() {
 
       {quadrant && (
         <section className="card">
-          <h2>{QUADRANT_INFO[quadrant].icon} {QUADRANT_INFO[quadrant].label}（{quadrantTrades.length}）</h2>
-          <p className="muted small">{QUADRANT_INFO[quadrant].hint} 点击一行跳到当天复盘图。</p>
+          <h2>{QUADRANT_INFO[quadrant].icon} {m.quadrantList(QUADRANT_INFO[quadrant].label, quadrantTrades.length)}</h2>
+          <p className="muted small">{m.quadrantHint(QUADRANT_INFO[quadrant].hint)}</p>
           <div className="table-scroll">
           <table className="table">
             <tbody>
@@ -149,36 +153,36 @@ export function SummaryPage() {
 
       <div className="grid2">
         <section className="card">
-          <h2>按标的</h2>
+          <h2>{m.byUnderlying}</h2>
           <AccuracyTable rows={s.byUnderlying.map((r) => ({ key: r.underlying, ...r }))} />
         </section>
         <section className="card">
-          <h2>按开仓时间段</h2>
-          <AccuracyTable rows={s.byTimeBucket.filter((r) => r.count > 0).map((r) => ({ key: r.bucket, ...r }))} />
+          <h2>{m.byTime}</h2>
+          <AccuracyTable rows={s.byTimeBucket.filter((r) => r.count > 0).map((r) => ({ ...r, key: timeBucketLabel(r.bucket) }))} />
         </section>
       </div>
 
       <section className="card">
-        <h2>按情绪标签</h2>
+        <h2>{m.byTag}</h2>
         {anyTagged ? (
           <>
-            <p className="muted small">一笔交易可以有多个标签，会分别计入每个标签。</p>
+            <p className="muted small">{m.byTagNote}</p>
             <div className="table-scroll">
               <table className="table">
                 <thead>
                   <tr>
                     <th />
-                    <th>笔数</th>
-                    <th>胜率</th>
-                    <th>方向准确率</th>
-                    <th>盈亏</th>
-                    <th>平均每笔</th>
+                    <th>{m.colCount}</th>
+                    <th>{m.colWinRate}</th>
+                    <th>{m.colDirAccuracy}</th>
+                    <th>{m.colPnl}</th>
+                    <th>{m.colAvg}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {byTag.map((r) => (
                     <tr key={r.tag}>
-                      <td>{r.tag}</td>
+                      <td>{tagLabel(r.tag)}</td>
                       <td>{r.count}</td>
                       <td>{ratio(r.winRate)}</td>
                       <td>{ratio(r.accuracy)}</td>
@@ -191,12 +195,12 @@ export function SummaryPage() {
             </div>
           </>
         ) : (
-          <p className="muted small">还没有给交易打标签。在“日内复盘”里点开一笔交易，选“计划内 / 冲动 / 追涨 / 报复性交易 / 犹豫”，这里就会按标签对比盈亏和胜率。</p>
+          <p className="muted small">{m.byTagEmpty}</p>
         )}
       </section>
 
       <section className="card">
-        <h2>盈亏日历</h2>
+        <h2>{m.calendar}</h2>
         <Calendar days={s.byDay} onPick={(d) => openReplay(d)} />
       </section>
     </div>
@@ -204,6 +208,7 @@ export function SummaryPage() {
 }
 
 function BiasRow({ label, color, b }: { label: string; color: string; b: AccuracyBucket }) {
+  const m = useT().summary;
   const acc = b.accuracy ?? 0;
   return (
     <div className="bias-row">
@@ -213,23 +218,24 @@ function BiasRow({ label, color, b }: { label: string; color: string; b: Accurac
       </div>
       <span className="bias-num">{ratio(b.accuracy)}</span>
       <span className="muted small">
-        对 {b.right} · 错 {b.wrong} · 横盘 {b.flat} · 共 {b.count} 笔 · <span className={pnlClass(b.pnl)}>{money(b.pnl)}</span>
+        {m.biasDetail(b.right, b.wrong, b.flat, b.count)}<span className={pnlClass(b.pnl)}>{money(b.pnl)}</span>
       </span>
     </div>
   );
 }
 
 function AccuracyTable({ rows }: { rows: ({ key: string } & AccuracyBucket)[] }) {
+  const m = useT().summary;
   return (
     <div className="table-scroll">
     <table className="table">
       <thead>
         <tr>
           <th />
-          <th>笔数</th>
-          <th>方向对 / 错</th>
-          <th>准确率</th>
-          <th>盈亏</th>
+          <th>{m.colCount}</th>
+          <th>{m.colRightWrong}</th>
+          <th>{m.colAccuracy}</th>
+          <th>{m.colPnl}</th>
         </tr>
       </thead>
       <tbody>
@@ -251,6 +257,7 @@ function AccuracyTable({ rows }: { rows: ({ key: string } & AccuracyBucket)[] })
 }
 
 function Calendar({ days, onPick }: { days: { date: string; pnl: number; count: number }[]; onPick: (d: string) => void }) {
+  const ms = useT().summary;
   const byDate = new Map(days.map((d) => [d.date, d]));
   const months = [...new Set(days.map((d) => d.date.slice(0, 7)))].sort().reverse();
   const maxAbs = Math.max(1, ...days.map((d) => Math.abs(d.pnl)));
@@ -265,7 +272,7 @@ function Calendar({ days, onPick }: { days: { date: string; pnl: number; count: 
           <div key={m} className="month">
             <div className="month-title">{m}</div>
             <div className="month-grid">
-              {['日', '一', '二', '三', '四', '五', '六'].map((w) => (
+              {ms.weekdays.map((w) => (
                 <div key={w} className="dow">{w}</div>
               ))}
               {cells.map((d, i) => {
@@ -281,7 +288,7 @@ function Calendar({ days, onPick }: { days: { date: string; pnl: number; count: 
                     style={{ background: bg }}
                     disabled={!info}
                     onClick={() => onPick(date)}
-                    title={info ? `${date}：${money(info.pnl)}，${info.count} 笔` : date}
+                    title={info ? ms.dayTitle(date, money(info.pnl), info.count) : date}
                   >
                     <span>{d}</span>
                     {info && <span className="cal-pnl">{Math.round(info.pnl)}</span>}

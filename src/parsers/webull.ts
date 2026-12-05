@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import type { OptionFill, ParseIssue, ParseResult, Side } from '../core/types';
 import { toNyIso, wallTimeToUtc } from '../core/time';
 import { parseOccSymbol } from './occ';
+import { tr } from '../i18n';
 
 export const WEBULL_PARSER_VERSION = 1;
 
@@ -82,7 +83,7 @@ export function parseWebullCsv(text: string, batchId: string): ParseResult {
   };
   const col = indexColumns(header);
   if (!col) {
-    result.errors.push({ row: 0, reason: '不是 Webull 订单记录：缺少必要的表头列' });
+    result.errors.push({ row: 0, reason: tr().parse.noHeader });
     return result;
   }
 
@@ -93,21 +94,21 @@ export function parseWebullCsv(text: string, batchId: string): ParseResult {
     const issue = (list: ParseIssue[], reason: string) => list.push({ row, reason });
 
     const filled = Number((cells[col.filled] ?? '').trim() || '0');
-    if (!Number.isFinite(filled)) return issue(result.errors, '已成交数量无法识别');
-    if (filled <= 0) return issue(result.skipped, `未成交（${(cells[col.status] ?? '').trim() || '无状态'}）`);
-    if (!Number.isInteger(filled)) return issue(result.errors, '成交数量不是整数');
+    if (!Number.isFinite(filled)) return issue(result.errors, tr().parse.badFilled);
+    if (filled <= 0) return issue(result.skipped, tr().parse.unfilled((cells[col.status] ?? '').trim()));
+    if (!Number.isInteger(filled)) return issue(result.errors, tr().parse.fractional);
 
     const contract = parseOccSymbol(cells[col.symbol] ?? '');
-    if (!contract) return issue(result.skipped, '非期权合约');
+    if (!contract) return issue(result.skipped, tr().parse.notOption);
 
     const side = parseSide(cells[col.side] ?? '');
-    if (!side) return issue(result.errors, `无法识别方向：${cells[col.side] ?? ''}`);
+    if (!side) return issue(result.errors, tr().parse.badSide(cells[col.side] ?? ''));
 
     const price = parseDecimal(cells[col.avgPrice] ?? '');
-    if (!price || price.isNegative()) return issue(result.errors, '成交均价无法识别');
+    if (!price || price.isNegative()) return issue(result.errors, tr().parse.badPrice);
 
     const time = parseWebullTime(cells[col.filledTime] ?? '');
-    if (time === null) return issue(result.errors, '成交时间无法识别');
+    if (time === null) return issue(result.errors, tr().parse.badTime);
 
     const fingerprint = [contract.symbol, side, filled, price.toString(), time].join('|');
     const occurrence = (occurrences.get(fingerprint) ?? 0) + 1;

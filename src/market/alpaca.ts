@@ -1,6 +1,7 @@
 import type { Bar } from './bars';
 import { nyDateTime } from '../core/time';
 import { getAlpacaCredentials, type AlpacaCredentials } from './credentials';
+import { tr } from '../i18n';
 
 export class MarketDataError extends Error {
   constructor(
@@ -37,13 +38,13 @@ export async function alpacaGetJson<T>(path: string, params: URLSearchParams, cr
   try {
     res = await fetch(`/alpaca${path}?${params}`, { headers });
   } catch (e) {
-    throw new MarketDataError('NETWORK', `无法连接行情服务：${(e as Error).message}`);
+    throw new MarketDataError('NETWORK', tr().errors.network((e as Error).message));
   }
   if (res.status === 401 || res.status === 403) {
-    throw new MarketDataError('AUTH', 'Alpaca API key 无效或未填写，请到“设置”页填写 Key ID 和 Secret Key');
+    throw new MarketDataError('AUTH', tr().errors.auth);
   }
-  if (res.status === 429) throw new MarketDataError('RATE_LIMIT', 'Alpaca 请求过于频繁，请稍后再试');
-  if (!res.ok) throw new MarketDataError('HTTP', `行情请求失败：HTTP ${res.status}`);
+  if (res.status === 429) throw new MarketDataError('RATE_LIMIT', tr().errors.rateLimit);
+  if (!res.ok) throw new MarketDataError('HTTP', tr().errors.http(res.status));
   return (await res.json()) as T;
 }
 

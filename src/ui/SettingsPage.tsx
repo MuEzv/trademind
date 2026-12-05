@@ -9,7 +9,8 @@ import {
   saveAlpacaCredentials,
   type AlpacaCredentials,
 } from '../market/credentials';
-import { useApp } from './App';
+import { LangSwitch, useApp } from './App';
+import { tr, useT } from '../i18n';
 
 function lastWeekday(): string {
   const d = new Date(Date.now() - 86_400_000);
@@ -21,12 +22,12 @@ function lastWeekday(): string {
 async function testConnection(creds: AlpacaCredentials | null): Promise<string> {
   const date = lastWeekday();
   const bars = await fetchAlpacaMinuteBars('SPY', date, creds);
-  return bars.length
-    ? `✅ 连接正常：${date} 拉到 SPY ${bars.length} 根 1 分钟 K 线`
-    : `⚠️ 连接正常，但 ${date} 没有数据（可能是假日）`;
+  return bars.length ? tr().settings.connOk(date, bars.length) : tr().settings.connNoData(date);
 }
 
 function AlpacaKeyCard() {
+  const t = useT();
+  const m = t.settings;
   const [saved, setSaved] = useState<AlpacaCredentials | null>(null);
   const [editing, setEditing] = useState(false);
   const [keyId, setKeyId] = useState('');
@@ -45,11 +46,11 @@ function AlpacaKeyCard() {
   async function testAndSave() {
     const creds = { keyId: keyId.trim(), secretKey: secret.trim() };
     if (!creds.keyId || !creds.secretKey) {
-      setStatus('❌ 请同时填写 Key ID 和 Secret Key');
+      setStatus(m.needBoth);
       return;
     }
     setBusy(true);
-    setStatus('正在验证…');
+    setStatus(m.checking);
     try {
       const result = await testConnection(creds);
       await saveAlpacaCredentials(creds);
@@ -57,10 +58,10 @@ function AlpacaKeyCard() {
       setEditing(false);
       setKeyId('');
       setSecret('');
-      setStatus(`${result}，已保存`);
+      setStatus(m.savedSuffix(result));
     } catch (e) {
       const auth = e instanceof MarketDataError && e.kind === 'AUTH';
-      setStatus(auth ? '❌ Key 无效：请确认复制的是 Paper 账户的 Key ID 和 Secret Key，没有多余空格' : `❌ ${(e as Error).message}`);
+      setStatus(auth ? m.badKey : `❌ ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -68,7 +69,7 @@ function AlpacaKeyCard() {
 
   async function retest() {
     setBusy(true);
-    setStatus('测试中…');
+    setStatus(m.testing);
     try {
       setStatus(await testConnection(saved));
     } catch (e) {
@@ -79,29 +80,29 @@ function AlpacaKeyCard() {
   }
 
   async function remove() {
-    if (!window.confirm('删除本机保存的 Alpaca API key？')) return;
+    if (!window.confirm(m.confirmRemove)) return;
     await clearAlpacaCredentials();
     setSaved(null);
     setEditing(true);
-    setStatus('已删除');
+    setStatus(m.removed);
   }
 
   return (
     <section className="card">
-      <h2>行情 API key（Alpaca）</h2>
+      <h2>{m.keyTitle}</h2>
       <p className="muted small">
-        复盘图需要标的的分钟 K 线，数据来自 Alpaca 的免费行情。Key 只保存在这个浏览器里，不会写进备份文件，也不会发给除 Alpaca 以外的任何地方。
+        {m.keyIntro}
       </p>
 
       {saved && !editing ? (
         <div className="key-saved">
           <span>
-            已保存 · Key ID <code>{maskKey(saved.keyId)}</code>
+            {m.keySaved} <code>{maskKey(saved.keyId)}</code>
           </span>
           <div className="actions">
-            <button disabled={busy} onClick={retest}>测试连接</button>
-            <button onClick={() => { setEditing(true); setStatus(null); }}>更换</button>
-            <button className="danger" onClick={remove}>删除</button>
+            <button disabled={busy} onClick={retest}>{m.test}</button>
+            <button onClick={() => { setEditing(true); setStatus(null); }}>{m.replace}</button>
+            <button className="danger" onClick={remove}>{t.common.delete}</button>
           </div>
         </div>
       ) : (
@@ -127,23 +128,23 @@ function AlpacaKeyCard() {
               onChange={(e) => setSecret(e.target.value)}
             />
             <button className="link" type="button" onClick={() => setShowSecret(!showSecret)}>
-              {showSecret ? '隐藏' : '显示'}
+              {showSecret ? m.hide : m.show}
             </button>
           </label>
           <div className="actions">
             <button className="primary" disabled={busy} onClick={testAndSave}>
-              {busy ? '验证中…' : '验证并保存'}
+              {busy ? m.verifying : m.verifySave}
             </button>
-            {saved && <button onClick={() => { setEditing(false); setStatus(null); }}>取消</button>}
+            {saved && <button onClick={() => { setEditing(false); setStatus(null); }}>{t.common.cancel}</button>}
           </div>
           <details className="small help">
-            <summary>怎么获取 key？</summary>
+            <summary>{m.howTo}</summary>
             <ol>
               <li>
-                打开 <a href="https://alpaca.markets" target="_blank" rel="noreferrer">alpaca.markets</a> 用邮箱注册，只需要模拟交易（Paper Trading）账户，不用入金。
+                {m.howTo1[0]}<a href="https://alpaca.markets" target="_blank" rel="noreferrer">alpaca.markets</a>{m.howTo1[1]}
               </li>
-              <li>登录后进入 Paper 账户控制台，在右侧 API Keys 点 Generate New Keys。</li>
-              <li>把 Key ID 和 Secret Key 分别粘贴到上面。Secret 只显示一次，记得另外保存。</li>
+              <li>{m.howTo2}</li>
+              <li>{m.howTo3}</li>
             </ol>
           </details>
         </div>
@@ -155,6 +156,8 @@ function AlpacaKeyCard() {
 
 export function SettingsPage() {
   const { settings, updateSettings, reload } = useApp();
+  const t = useT();
+  const m = t.settings;
   const [draft, setDraft] = useState<Settings>(settings);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -162,7 +165,7 @@ export function SettingsPage() {
 
   async function save() {
     await updateSettings(draft);
-    setMsg('已保存');
+    setMsg(t.common.saved);
   }
 
   async function doExport() {
@@ -178,71 +181,79 @@ export function SettingsPage() {
     try {
       const n = await importAll(await file.text());
       await reload();
-      setMsg(`已恢复 ${n} 笔成交`);
+      setMsg(m.restored(n));
     } catch (e) {
-      setMsg(`恢复失败：${(e as Error).message}`);
+      setMsg(m.restoreFailed((e as Error).message));
     }
   }
 
   async function doClear() {
-    if (!window.confirm('确定清空本机所有 TradeMind 数据（成交、行情缓存、设置）？此操作无法撤销，建议先导出备份。')) return;
+    if (!window.confirm(m.confirmClear)) return;
     await clearAll();
     await reload();
-    setMsg('已清空');
+    setMsg(m.cleared);
   }
 
   return (
     <div className="page narrow">
-      <h1>设置</h1>
+      <h1>{m.title}</h1>
+
+      <section className="card">
+        <div className="lang-row">
+          <h2>语言 · Language</h2>
+          <LangSwitch />
+        </div>
+        <p className="muted small">{m.langHint}</p>
+      </section>
 
       <AlpacaKeyCard />
 
       <section className="card form">
-        <h2>判定与计算</h2>
+        <h2>{m.calcTitle}</h2>
         <label>
-          方向判定阈值（%）
+          {m.threshold}
           <input type="number" step="0.01" min="0" value={draft.thresholdPct} onChange={(e) => set('thresholdPct', Number(e.target.value))} />
-          <span className="muted small">标的变动小于此值算“横盘”</span>
+          <span className="muted small">{m.thresholdHint}</span>
         </label>
         <label>
-          平仓后观察（分钟）
+          {m.afterExit}
           <input type="number" min="1" value={draft.afterExitMinutes} onChange={(e) => set('afterExitMinutes', Number(e.target.value))} />
         </label>
         <label>
-          每张合约手续费（$，单边）
+          {m.fee}
           <input type="text" inputMode="decimal" value={draft.feePerContract} onChange={(e) => set('feePerContract', e.target.value.trim() || '0')} />
-          <span className="muted small">Webull 导出不含手续费，这里按张估算；0 表示不计</span>
+          <span className="muted small">{m.feeHint}</span>
         </label>
         <label>
-          SPX ÷ SPY 比例
+          {m.ratio}
           <input type="number" step="0.01" value={draft.spxSpyRatio} onChange={(e) => set('spxSpyRatio', Number(e.target.value))} />
-          <span className="muted small">只影响 SPXW 行权价线在 SPY 图上的位置</span>
+          <span className="muted small">{m.ratioHint}</span>
         </label>
         <label>
-          默认 K 线周期
+          {m.interval}
           <select value={draft.defaultInterval} onChange={(e) => set('defaultInterval', Number(e.target.value) as 1 | 5)}>
-            <option value={1}>1 分钟</option>
-            <option value={5}>5 分钟</option>
+            <option value={1}>{t.replay.interval(1)}</option>
+            <option value={5}>{t.replay.interval(5)}</option>
           </select>
         </label>
         <label className="check">
-          <input type="checkbox" checked={draft.showExtendedHours} onChange={(e) => set('showExtendedHours', e.target.checked)} /> 默认显示盘前盘后
+          <input type="checkbox" checked={draft.showExtendedHours} onChange={(e) => set('showExtendedHours', e.target.checked)} /> {m.extended}
         </label>
         <div className="actions">
-          <button className="primary" onClick={save}>保存</button>
+          <button className="primary" onClick={save}>{t.common.save}</button>
         </div>
       </section>
 
       <section className="card">
-        <h2>数据</h2>
-        <p className="muted small">数据只保存在这个浏览器里。清理浏览器数据会丢失记录，建议定期导出备份。</p>
+        <h2>{m.dataTitle}</h2>
+        <p className="muted small">{m.dataIntro}</p>
         <div className="actions">
-          <button onClick={doExport}>导出备份（JSON）</button>
+          <button onClick={doExport}>{m.exportBackup}</button>
           <label className="button">
-            从备份恢复
+            {m.restore}
             <input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && doImport(e.target.files[0])} />
           </label>
-          <button className="danger" onClick={doClear}>清空全部数据</button>
+          <button className="danger" onClick={doClear}>{m.clearAll}</button>
         </div>
       </section>
       {msg && <p className="small">{msg}</p>}

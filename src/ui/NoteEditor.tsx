@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { EMOTION_TAGS } from '../engine/stats';
 import { useApp } from './App';
+import { useT } from '../i18n';
+import { tagLabel } from './format';
 
 /**
  * One-line note and emotion tags for a trade. Tags save on tap; the note saves
@@ -8,6 +10,7 @@ import { useApp } from './App';
  */
 export function NoteEditor({ tradeId }: { tradeId: string }) {
   const { notes, saveNote } = useApp();
+  const t = useT();
   const saved = notes.get(tradeId);
   const [text, setText] = useState(saved?.note ?? '');
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -40,7 +43,7 @@ export function NoteEditor({ tradeId }: { tradeId: string }) {
 
   return (
     <div className="note-editor" onClick={(e) => e.stopPropagation()}>
-      <div className="note-tags" role="group" aria-label="情绪标签">
+      <div className="note-tags" role="group" aria-label={t.notes.group}>
         {EMOTION_TAGS.map((tag) => (
           <button
             key={tag}
@@ -49,17 +52,17 @@ export function NoteEditor({ tradeId }: { tradeId: string }) {
             aria-pressed={tags.includes(tag)}
             onClick={() => toggle(tag)}
           >
-            {tag}
+            {tagLabel(tag)}
           </button>
         ))}
       </div>
       <label className="note-field">
-        <span className="sr-only">这笔交易的笔记</span>
+        <span className="sr-only">{t.notes.fieldLabel}</span>
         <input
           type="text"
           value={text}
           maxLength={200}
-          placeholder="一句话笔记：为什么进场？做对 / 做错了什么？"
+          placeholder={t.notes.placeholder}
           enterKeyHint="done"
           onChange={(e) => {
             const v = e.target.value;
@@ -75,7 +78,7 @@ export function NoteEditor({ tradeId }: { tradeId: string }) {
         />
       </label>
       <span className="note-status muted small" aria-live="polite">
-        {status === 'saving' ? '保存中…' : status === 'saved' ? '已保存' : ''}
+        {status === 'saving' ? t.common.saving : status === 'saved' ? t.common.saved : ''}
       </span>
     </div>
   );

@@ -32,11 +32,10 @@ TradeMind plots your Webull options orders on the underlying's minute chart: whe
 | ● | Exit / expired worthless | White / grey |
 | Line | Direction verdict: right / wrong / flat | Blue / orange / purple; solid = profit, dashed = loss |
 
-- Click a trade (on the chart or in the list) to see its strike line, every scale-in and scale-out, and a one-sentence recap. The recap is written in Chinese, for example:
+- Click a trade (on the chart or in the list) to see its strike line, every scale-in and scale-out, and a one-sentence recap, for example:
 
-  > 10:32 你看涨 SPX，买了 2 张 7305 Call，均价 1.35；持有 18 分钟，SPY（近似 SPX）涨了 0.30%，你以 1.80 平仓，赚了 $90.00。方向对 · 赚钱。
-  >
-  > (At 10:32 you were bullish on SPX and bought 2 × 7305 calls at 1.35; you held for 18 minutes while SPY, standing in for SPX, rose 0.30%; you closed at 1.80 for a $90.00 gain. Right direction · profit.)
+  > At 10:32 you were bullish on SPX and bought 2 × 7305 Call at an average of 1.35. You held for 18 min while SPY (standing in for SPX) rose 0.30%; you closed at 1.80, making $90.00. Right · Profit.
+- Tag a trade (planned, impulsive, chasing, revenge, hesitant) and add a one-line note; the Summary page compares P&L and win rate by tag.
 
 ### Summary
 - Win rate, average win and loss, and bullish vs bearish direction accuracy.
@@ -44,7 +43,7 @@ TradeMind plots your Webull options orders on the underlying's minute chart: whe
 - Breakdowns by underlying and by time of entry (first 30 minutes, morning, midday, afternoon, last 30 minutes).
 - A P&L calendar; click a day to open its replay chart.
 
-> The app interface is currently in Chinese only.
+> The interface is available in English and Chinese. It follows your browser's language at first; switch with the 中文 / EN button in the header or under Settings. The choice is saved on that device.
 
 ## Quick start
 
@@ -107,6 +106,7 @@ src/
 ├── engine/      trade pairing (FIFO), P&L, expiry, direction verdict, summary stats (pure functions)
 ├── market/      Alpaca minute bars, local cache, SPY proxy, batch evaluation
 ├── db/          IndexedDB (Dexie) schema and access
+├── i18n/        Chinese and English interface text, language switch
 └── ui/          Import, Intraday replay, Summary and Settings pages
 tests/
 ├── fixtures/    synthetic Webull sample CSV (put real exports in private/, which git ignores)

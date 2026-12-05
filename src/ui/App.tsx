@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { OptionFill } from '../core/types';
 import { db, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings, type TradeNote } from '../db/db';
 import { saveNote } from '../db/repo';
+import { setLang, useLang, useT } from '../i18n';
 import { buildTrades, isCashSettled, settlementKey, type OptionTrade } from '../engine/pairing';
 import { ensureSettlements, loadSettlements, type SettlementNeed } from '../market/settlement';
 import type { TradeVerdict } from '../engine/verdict';
@@ -33,6 +34,7 @@ const Ctx = createContext<AppState | null>(null);
 export const useApp = () => useContext(Ctx)!;
 
 export function App() {
+  const t = useT();
   const [page, setPage] = useState<Page>('replay');
   const [fills, setFills] = useState<OptionFill[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -87,7 +89,7 @@ export function App() {
         setSettlements(await loadSettlements());
         setVerdicts(new Map());
       })
-      .catch((e) => console.warn('到期结算价估算失败，按作废处理：', e));
+      .catch((e) => console.warn('Settlement estimate failed; treating as worthless:', e));
     return () => {
       cancelled = true;
     };
@@ -133,20 +135,15 @@ export function App() {
     },
   };
 
-  const tabs: [Page, string, string][] = [
-    ['import', '导入', '导入'],
-    ['replay', '日内复盘', '复盘'],
-    ['summary', '汇总', '汇总'],
-    ['settings', '设置', '设置'],
-  ];
+  const tabs: Page[] = ['import', 'replay', 'summary', 'settings'];
 
   return (
     <Ctx.Provider value={value}>
       <header className="topbar">
-        <div className="brand">TradeMind <span>期权日内复盘</span></div>
+        <div className="brand">TradeMind <span>{t.brandSub}</span></div>
         {/* Top tabs on desktop; fixed bottom tab bar on phones (see styles.css) */}
         <nav className="tabbar">
-          {tabs.map(([p, label, short]) => (
+          {tabs.map((p) => (
             <button
               key={p}
               className={page === p ? 'active' : ''}
@@ -154,15 +151,16 @@ export function App() {
               onClick={() => setPage(p)}
             >
               <TabIcon page={p} />
-              <span className="tab-label">{label}</span>
-              <span className="tab-label-short">{short}</span>
+              <span className="tab-label">{t.tabs[p][0]}</span>
+              <span className="tab-label-short">{t.tabs[p][1]}</span>
             </button>
           ))}
         </nav>
+        <LangSwitch />
       </header>
       <main>
         {loading ? (
-          <p className="muted">加载中…</p>
+          <p className="muted">{t.loading}</p>
         ) : page === 'import' ? (
           <ImportPage />
         ) : page === 'replay' ? (
@@ -174,8 +172,8 @@ export function App() {
         )}
       </main>
       <footer className="footer">
-        数据只保存在本机浏览器 · 仅供复盘，不构成投资建议 · 图表由{' '}
-        <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView Lightweight Charts™</a> 提供
+        {t.footer.before}{' '}
+        <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView Lightweight Charts™</a> {t.footer.after}
       </footer>
     </Ctx.Provider>
   );
@@ -208,5 +206,20 @@ function TabIcon({ page }: { page: Page }) {
     <svg className="tab-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       {paths[page]}
     </svg>
+  );
+}
+
+/** 中文 / EN segmented switch. The choice is kept in localStorage on this device. */
+export function LangSwitch() {
+  const lang = useLang();
+  const t = useT();
+  return (
+    <div className="lang-switch" role="group" aria-label={t.lang.label}>
+      {(['zh', 'en'] as const).map((l) => (
+        <button key={l} type="button" lang={l === 'zh' ? 'zh-CN' : 'en'} aria-pressed={lang === l} className={lang === l ? 'active' : ''} onClick={() => setLang(l)}>
+          {t.lang[l]}
+        </button>
+      ))}
+    </div>
   );
 }

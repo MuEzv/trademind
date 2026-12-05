@@ -2,6 +2,7 @@ import type { ParseResult } from '../core/types';
 import { WEBULL_PARSER_VERSION } from '../parsers/webull';
 import { clearAlpacaCredentials } from '../market/credentials';
 import { db, type ImportBatch, type TradeNote } from './db';
+import { tr } from '../i18n';
 
 /** Write a parsed file. Fills already stored (same id) are skipped. */
 export async function commitImport(result: ParseResult, batchId: string, fileName: string): Promise<ImportBatch> {
@@ -76,7 +77,7 @@ export async function exportAll(): Promise<string> {
 export async function importAll(json: string): Promise<number> {
   const data = JSON.parse(json);
   // Version 1 backups predate notes; they still import.
-  if (data?.format !== 'trademind-export' || ![1, 2].includes(data.version)) throw new Error('不是 TradeMind 导出文件，或版本不兼容');
+  if (data?.format !== 'trademind-export' || ![1, 2].includes(data.version)) throw new Error(tr().errors.notBackup);
   await db.transaction('rw', [db.batches, db.fills, db.settings, db.notes], async () => {
     await db.batches.bulkPut(data.batches ?? []);
     await db.fills.bulkPut(data.fills ?? []);
