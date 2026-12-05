@@ -9,7 +9,10 @@ import { useApp } from './App';
 import {
   BEAR,
   BULL,
+  EXIT_COLOR,
+  EXPIRED_COLOR,
   QUADRANT_INFO,
+  VERDICT_COLOR,
   VERDICT_LABEL,
   actionLabel,
   biasLabel,
@@ -149,10 +152,18 @@ export function ReplayPage() {
           </p>
         )}
         <div className="legend small">
+          <span className="legend-group">订单：</span>
           <span style={{ color: BULL }}>▲ 看涨开仓（买 <Term k="Call" /> / 卖 <Term k="Put" />）</span>
           <span style={{ color: BEAR }}>▼ 看跌开仓（买 Put / 卖 Call）</span>
-          <span>● 平仓（绿赚红亏，灰色为到期）</span>
-          <span>连线颜色 = 判定结果</span>
+          <span style={{ color: EXIT_COLOR }}>● 平仓</span>
+          <span style={{ color: EXPIRED_COLOR }}>● 到期</span>
+        </div>
+        <div className="legend small">
+          <span className="legend-group">连线（<Term k="方向判定">判定</Term>）：</span>
+          <span style={{ color: VERDICT_COLOR.RIGHT }}>━ 方向对</span>
+          <span style={{ color: VERDICT_COLOR.WRONG }}>━ 方向错</span>
+          <span style={{ color: VERDICT_COLOR.FLAT }}>━ 横盘</span>
+          <span>实线 = 赚钱 · 虚线 = 亏钱</span>
         </div>
 
         {error ? (

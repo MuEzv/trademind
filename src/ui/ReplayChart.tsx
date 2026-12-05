@@ -14,7 +14,17 @@ import { nyMinuteOfDay, nyOffsetMinutes } from '../core/time';
 import type { OptionTrade } from '../engine/pairing';
 import type { TradeVerdict } from '../engine/verdict';
 import { aggregateBars, priceAtFromBars, type Bar } from '../market/bars';
-import { BEAR, BULL, QUADRANT_INFO, contractShort } from './format';
+import {
+  BEAR,
+  BULL,
+  CANDLE_DOWN,
+  CANDLE_UP,
+  EXIT_COLOR,
+  EXPIRED_COLOR,
+  VERDICT_COLOR,
+  contractShort,
+  money,
+} from './format';
 
 interface Props {
   bars: Bar[];
@@ -53,12 +63,15 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
       rightPriceScale: { borderColor: '#2a2f38' },
       crosshair: { mode: 0 },
     });
+    // Neutral grey candles (hollow up, filled down) so coloured trade marks stand out.
     const candles = chart.addSeries(CandlestickSeries, {
-      upColor: '#3b8f86',
-      downColor: '#b0484a',
-      borderVisible: false,
-      wickUpColor: '#3b8f86',
-      wickDownColor: '#b0484a',
+      upColor: 'rgba(0,0,0,0)',
+      downColor: CANDLE_DOWN,
+      borderVisible: true,
+      borderUpColor: CANDLE_UP,
+      borderDownColor: CANDLE_DOWN,
+      wickUpColor: CANDLE_UP,
+      wickDownColor: CANDLE_DOWN,
     });
     candles.setData(shown.map((b) => ({ time: toChart(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
 
@@ -91,15 +104,16 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
           text: i === 0 && (labelAll || selected) ? `${contractShort(t)}×${t.quantity}` : '',
         });
       });
-      t.exits.forEach((leg) => {
-        const win = Number(t.pnl ?? 0) > 0;
+      t.exits.forEach((leg, i) => {
+        const last = i === t.exits.length - 1;
+        const pnlText = last && t.pnl !== null ? money(t.pnl).replace('.00', '') : '';
         markers.push({
           time: toChart(snap(leg.time)),
           position: bull ? 'aboveBar' : 'belowBar',
           shape: 'circle',
-          color: leg.synthetic ? '#8a8f98' : win ? BULL : BEAR,
+          color: leg.synthetic ? EXPIRED_COLOR : EXIT_COLOR,
           size: selected ? 1.5 : 0.8,
-          text: selected ? (leg.synthetic ? '到期' : '平') : '',
+          text: selected ? `${leg.synthetic ? '到期 ' : ''}${pnlText}` : '',
         });
       });
 
@@ -109,11 +123,12 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
         const pa = priceAtFromBars(bars, t.openedAt);
         const pb = priceAtFromBars(bars, t.closedAt);
         if (a < b && pa !== null && pb !== null) {
-          const q = verdicts.get(t.id)?.quadrant;
+          const v = verdicts.get(t.id)?.verdict;
+          const win = Number(t.pnl ?? 0) > 0;
           const line = chart.addSeries(LineSeries, {
-            color: q ? QUADRANT_INFO[q].color : '#8a8f98',
-            lineWidth: selected ? 3 : 1,
-            lineStyle: selected ? LineStyle.Solid : LineStyle.Dotted,
+            color: v && v !== 'NO_DATA' ? VERDICT_COLOR[v] : EXPIRED_COLOR,
+            lineWidth: selected ? 4 : 2,
+            lineStyle: win ? LineStyle.Solid : LineStyle.Dashed,
             priceLineVisible: false,
             lastValueVisible: false,
             crosshairMarkerVisible: false,

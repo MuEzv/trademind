@@ -98,7 +98,8 @@ main { min-height: calc(100vh - 100px); }
 .tabs button.active { background: var(--accent); border-color: var(--accent); color: white; }
 .check { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; }
 .check input { padding: 0; }
-.legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; color: var(--muted); }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0; color: var(--muted); }
+.legend-group { color: var(--text); min-width: 96px; }
 .chart { height: 460px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .chart.placeholder { display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .detail-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

@@ -4,8 +4,21 @@ import type { OptionTrade } from '../engine/pairing';
 import type { Quadrant, TradeVerdict, Verdict } from '../engine/verdict';
 import { chartSymbolFor } from '../market/proxy';
 
-export const BULL = '#26a69a';
-export const BEAR = '#ef5350';
+/*
+ * The replay chart uses three separate colour channels so they never collide:
+ *   1. Candles      – neutral grey (hollow = up, filled = down)
+ *   2. Order marks  – entries: bright green ▲ bullish / bright pink-red ▼ bearish;
+ *                     exits: white ● (grey ● when the option expired)
+ *   3. Trade lines  – verdict: blue = direction right, orange = wrong, purple = flat;
+ *                     solid = made money, dashed = lost money
+ */
+export const BULL = '#00e676';
+export const BEAR = '#ff4d6d';
+export const EXIT_COLOR = '#f5f5f5';
+export const EXPIRED_COLOR = '#8a8f98';
+export const CANDLE_UP = '#7d8796';
+export const CANDLE_DOWN = '#4b5361';
+export const VERDICT_COLOR = { RIGHT: '#4da3ff', WRONG: '#ff9f1c', FLAT: '#a78bfa' } as const;
 
 export function money(n: number | string | null | undefined): string {
   if (n === null || n === undefined) return '—';
@@ -68,17 +81,17 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
 };
 
 export const QUADRANT_INFO: Record<Quadrant, { label: string; icon: string; color: string; hint: string }> = {
-  RIGHT_WIN: { label: '方向对 · 赚钱', icon: '✅', color: '#26a69a', hint: '判断和执行都对。' },
+  RIGHT_WIN: { label: '方向对 · 赚钱', icon: '✅', color: VERDICT_COLOR.RIGHT, hint: '判断和执行都对。' },
   RIGHT_LOSS: {
     label: '方向对 · 亏钱',
     icon: '⚠️',
-    color: '#f0a020',
+    color: VERDICT_COLOR.RIGHT,
     hint: '方向看对了还亏，常见原因：时间价值损耗、合约太虚、隐含波动率下降、进场太晚或止盈太早。',
   },
-  WRONG_WIN: { label: '方向错 · 赚钱', icon: '🍀', color: '#5b8def', hint: '方向错了却赚钱，多半是运气或及时止损后的反弹，不可复制。' },
-  WRONG_LOSS: { label: '方向错 · 亏钱', icon: '❌', color: '#ef5350', hint: '方向判断错误。看看这些交易有没有共同点。' },
-  FLAT_WIN: { label: '横盘 · 赚钱', icon: '➖', color: '#8a8f98', hint: '标的几乎没动，盈亏来自期权价格波动。' },
-  FLAT_LOSS: { label: '横盘 · 亏钱', icon: '➖', color: '#6b6f77', hint: '标的几乎没动，亏损多来自时间价值和买卖价差。' },
+  WRONG_WIN: { label: '方向错 · 赚钱', icon: '🍀', color: VERDICT_COLOR.WRONG, hint: '方向错了却赚钱，多半是运气或及时止损后的反弹，不可复制。' },
+  WRONG_LOSS: { label: '方向错 · 亏钱', icon: '❌', color: VERDICT_COLOR.WRONG, hint: '方向判断错误。看看这些交易有没有共同点。' },
+  FLAT_WIN: { label: '横盘 · 赚钱', icon: '➖', color: VERDICT_COLOR.FLAT, hint: '标的几乎没动，盈亏来自期权价格波动。' },
+  FLAT_LOSS: { label: '横盘 · 亏钱', icon: '➖', color: VERDICT_COLOR.FLAT, hint: '标的几乎没动，亏损多来自时间价值和买卖价差。' },
 };
 
 /** One-sentence plain-language description of a trade. */
