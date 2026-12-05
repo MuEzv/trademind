@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CandlestickSeries,
   ColorType,
@@ -6,6 +6,8 @@ import {
   LineStyle,
   createChart,
   createSeriesMarkers,
+  type IChartApi,
+  type ISeriesApi,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
@@ -40,9 +42,25 @@ interface Props {
 /** Lightweight Charts renders UTC; shift so the axis shows New York time. */
 const toChart = (sec: number) => (sec + nyOffsetMinutes(sec * 1000) * 60) as UTCTimestamp;
 
+interface Base {
+  chart: IChartApi;
+  candles: ISeriesApi<'Candlestick'>;
+  shown: Bar[];
+  compact: boolean;
+  /** Snap an instant (ms) to the start (s) of the displayed bar that contains it. */
+  snap: (ms: number) => number;
+  /** Last time the user zoomed or panned; taps right after a gesture are ignored. */
+  lastGesture: { at: number };
+  /** Call before moving the view from code, so it isn't mistaken for a user gesture. */
+  markProgrammatic: () => void;
+}
+
 export function ReplayChart({ bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const [base, setBase] = useState<Base | null>(null);
 
+  // 1. The chart and its candles. Rebuilt (and the view reset) only when the data itself changes,
+  //    so zooming / panning survives selection and verdict updates.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -54,10 +72,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
         });
     const shown = aggregateBars(session, interval);
     if (shown.length === 0) return;
-
-    // Phone-width chart: smaller marks, labels only on the selected trade, others dimmed.
     const compact = el.clientWidth < 600;
-    const dim = (color: string, isSel: boolean) => (compact && selectedId && !isSel ? `${color}55` : color);
 
     const chart = createChart(el, {
       autoSize: true,
@@ -78,8 +93,8 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
       wickDownColor: CANDLE_DOWN,
     });
     candles.setData(shown.map((b) => ({ time: toChart(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
+    chart.timeScale().fitContent();
 
-    // Snap an instant to the start of the displayed bar that contains it.
     const snap = (ms: number): number => {
       const t = Math.floor(ms / 1000);
       let best = shown[0].time;
@@ -90,8 +105,35 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
       return best;
     };
 
+    const lastGesture = { at: 0 };
+    let programmatic = false;
+    const onRange = () => {
+      if (!programmatic) lastGesture.at = Date.now();
+    };
+    // Ignore the range events caused by our own fitContent / setVisibleRange.
+    const markProgrammatic = () => {
+      programmatic = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => (programmatic = false)));
+    };
+    markProgrammatic();
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+
+    setBase({ chart, candles, shown, compact, snap, lastGesture, markProgrammatic });
+    return () => {
+      setBase(null);
+      chart.remove();
+    };
+  }, [bars, interval, showExtended]);
+
+  // 2. Trade marks, lines and the strike line. Updated in place; the visible range is untouched.
+  useEffect(() => {
+    if (!base) return;
+    const { chart, candles, compact, snap } = base;
+    const dim = (color: string, isSel: boolean) => (compact && selectedId && !isSel ? `${color}55` : color);
+
     const labelAll = !compact && trades.length <= 20;
     const markers: SeriesMarker<Time>[] = [];
+    const lines: ISeriesApi<'Line'>[] = [];
     const openTimes = new Map<number, string>();
     for (const t of trades) {
       const selected = t.id === selectedId;
@@ -145,26 +187,29 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
             { time: toChart(a), value: pa },
             { time: toChart(b), value: pb },
           ]);
+          lines.push(line);
         }
       }
     }
     markers.sort((x, y) => (x.time as number) - (y.time as number));
-    createSeriesMarkers(candles, markers);
+    const markerPlugin = createSeriesMarkers(candles, markers);
 
     const sel = trades.find((t) => t.id === selectedId);
-    if (sel) {
-      candles.createPriceLine({
-        price: Number(sel.contract.strike) / strikeRatio,
-        color: sel.bias === 'BULLISH' ? BULL : BEAR,
-        lineStyle: LineStyle.Dashed,
-        lineWidth: 1,
-        axisLabelVisible: true,
-        title: `行权价 ${sel.contract.strike}${strikeRatio !== 1 ? ' (≈)' : ''}`,
-      });
-    }
+    const strike = sel
+      ? candles.createPriceLine({
+          price: Number(sel.contract.strike) / strikeRatio,
+          color: sel.bias === 'BULLISH' ? BULL : BEAR,
+          lineStyle: LineStyle.Dashed,
+          lineWidth: 1,
+          axisLabelVisible: true,
+          title: `行权价 ${sel.contract.strike}${strikeRatio !== 1 ? ' (≈)' : ''}`,
+        })
+      : null;
 
-    chart.subscribeClick((param) => {
+    const onClick = (param: { time?: Time }) => {
       if (param.time === undefined) return;
+      // A pinch or drag on a touch screen can end with a "tap"; don't treat it as picking a trade.
+      if (Date.now() - base.lastGesture.at < 500) return;
       const clicked = param.time as number;
       let bestId: string | null = null;
       let bestGap = interval * 60 * 3;
@@ -176,19 +221,32 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
         }
       });
       if (bestId) onSelect(bestId);
-    });
+    };
+    chart.subscribeClick(onClick);
 
-    chart.timeScale().fitContent();
-    // On a phone a whole session is too dense to read: zoom to the selected trade with some context.
-    if (compact && sel) {
-      // Keep ~40+ bars in view: marker size grows with bar width, so zooming in too far makes them huge.
-      const pad = interval * 20 * 60;
-      const from = toChart(snap(sel.openedAt) - pad);
-      const to = toChart(snap(sel.closedAt ?? sel.openedAt) + pad);
-      chart.timeScale().setVisibleRange({ from, to });
-    }
-    return () => chart.remove();
-  }, [bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio]);
+    return () => {
+      chart.unsubscribeClick(onClick);
+      markerPlugin.detach();
+      if (strike) candles.removePriceLine(strike);
+      lines.forEach((l) => chart.removeSeries(l));
+    };
+  }, [base, bars, trades, verdicts, selectedId, onSelect, strikeRatio, interval]);
+
+  // 3. Phone only: when a trade is picked, zoom to it. Runs on selection change, never on its own.
+  useEffect(() => {
+    if (!base?.compact) return;
+    const sel = trades.find((t) => t.id === selectedId);
+    if (!sel) return;
+    // Keep ~40 bars in view: marker size grows with bar width, so zooming in too far makes them huge.
+    const pad = interval * 20 * 60;
+    base.markProgrammatic();
+    base.chart.timeScale().setVisibleRange({
+      from: toChart(base.snap(sel.openedAt) - pad),
+      to: toChart(base.snap(sel.closedAt ?? sel.openedAt) + pad),
+    });
+    // trades is deliberately omitted: a new array with the same selection must not move the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, selectedId]);
 
   return <div ref={ref} className="chart" />;
 }
