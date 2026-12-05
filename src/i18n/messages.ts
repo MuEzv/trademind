@@ -170,6 +170,8 @@ const zh = {
     loadingBars: '加载行情中…',
     noBars: (sym: string) => `这一天没有 ${sym} 的行情数据`,
     cardsHead: (n: number) => `${n} 笔交易 · 点卡片在图上定位`,
+    keyHint: '快捷键：← → 切换交易 · ↑ ↓ 切换日期 · Esc 取消选择',
+    swipeHint: '左右滑动列表换日期',
     col: {
       open: '开仓',
       bias: '方向',
@@ -453,6 +455,8 @@ const en: Messages = {
     loadingBars: 'Loading market data…',
     noBars: (sym) => `No ${sym} market data for this day`,
     cardsHead: (n) => `${n} ${n === 1 ? 'trade' : 'trades'} · tap a card to find it on the chart`,
+    keyHint: 'Keys: ← → previous / next trade · ↑ ↓ newer / older day · Esc clear selection',
+    swipeHint: 'Swipe the list sideways to change day',
     col: {
       open: 'Opened',
       bias: 'Bias',

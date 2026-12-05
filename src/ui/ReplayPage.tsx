@@ -128,6 +128,74 @@ export function ReplayPage() {
     const rows = listRef.current?.querySelectorAll<HTMLElement>(`[data-trade-id="${CSS.escape(selectedId)}"]`) ?? [];
     [...rows].find((r) => r.offsetParent !== null)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId]);
+  /** Move to the neighbouring day in the list (days are newest first: -1 = newer, +1 = older). */
+  const stepDay = useCallback(
+    (delta: -1 | 1) => {
+      const i = days.findIndex(([d]) => d === date);
+      const next = days[i + delta];
+      if (i === -1 || !next) return;
+      setDate(next[0]);
+      setSelectedId(null);
+    },
+    [days, date],
+  );
+
+  // Keyboard (desktop): ← → previous / next trade, ↑ ↓ newer / older day, Esc clears the selection.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (shownTrades.length === 0) return;
+        const i = shownTrades.findIndex((t) => t.id === selectedId);
+        const next =
+          i === -1
+            ? e.key === 'ArrowRight' ? 0 : shownTrades.length - 1
+            : Math.min(shownTrades.length - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1)));
+        setSelectedId(shownTrades[next].id);
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        stepDay(e.key === 'ArrowUp' ? -1 : 1);
+      } else if (e.key === 'Escape') {
+        setSelectedId(null);
+      } else {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shownTrades, selectedId, stepDay]);
+
+  // Keep the active day visible in the day list / chip strip when it changes.
+  const daysRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!date) return;
+    daysRef.current
+      ?.querySelector<HTMLElement>(`[data-date="${date}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [date]);
+
+  // Phone: a horizontal swipe on the trade list changes day (left = older, right = newer).
+  // The chart is left alone so its own pan and zoom keep working.
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => {
+    const el = e.target as HTMLElement;
+    if (e.touches.length !== 1 || el.closest('input, textarea, .table-scroll, .note-tags')) {
+      swipe.current = null;
+      return;
+    }
+    swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 45 && Date.now() - start.t < 700) stepDay(dx < 0 ? 1 : -1);
+  };
+
   const selected = shownTrades.find((t) => t.id === selectedId) ?? null;
   const cs = symbol ? chartSymbolFor(shownTrades[0]?.contract.underlying ?? symbol, settings.spxSpyRatio) : null;
 
@@ -135,10 +203,10 @@ export function ReplayPage() {
 
   return (
     <div className="replay">
-      <aside className="days">
+      <aside className="days" ref={daysRef}>
         <div className="days-title">{r.days(days.length)}</div>
         {days.map(([d, info]) => (
-          <button key={d} className={`day ${d === date ? 'active' : ''}`} onClick={() => { setDate(d); setSelectedId(null); }}>
+          <button key={d} data-date={d} className={`day ${d === date ? 'active' : ''}`} onClick={() => { setDate(d); setSelectedId(null); }}>
             <span className="day-date">{d}</span>
             <span className="day-date-short">{d.slice(5)}</span>
             <span className={pnlClass(info.pnl)}>{money(info.pnl)}</span>
@@ -223,7 +291,8 @@ export function ReplayPage() {
         )}
         </div>
 
-        <div className="replay-bottom" ref={listRef}>
+        <div className="replay-bottom" ref={listRef} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <p className="key-hint muted small desktop-only">{r.keyHint}</p>
         {selected && (
           <div className="detail card">
             <div className="detail-head">
@@ -256,6 +325,7 @@ export function ReplayPage() {
         <div className="trade-cards">
           <div className="trade-cards-head muted small">
             <span>{r.cardsHead(shownTrades.length)}</span>
+            <span>{r.swipeHint}</span>
           </div>
           {shownTrades.map((t) => {
             const v = verdicts.get(t.id);
