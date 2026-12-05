@@ -53,6 +53,8 @@ interface Base {
   lastGesture: { at: number };
   /** Call before moving the view from code, so it isn't mistaken for a user gesture. */
   markProgrammatic: () => void;
+  /** Set once chart.remove() has run; later cleanups must not touch the chart. */
+  disposed: { current: boolean };
 }
 
 export function ReplayChart({ bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio }: Props) {
@@ -118,9 +120,12 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
     markProgrammatic();
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
 
-    setBase({ chart, candles, shown, compact, snap, lastGesture, markProgrammatic });
+    const disposed = { current: false };
+    setBase({ chart, candles, shown, compact, snap, lastGesture, markProgrammatic, disposed });
     return () => {
       setBase(null);
+      // On unmount React runs this cleanup before effect 2's, so mark the chart gone first.
+      disposed.current = true;
       chart.remove();
     };
   }, [bars, interval, showExtended]);
@@ -225,6 +230,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
     chart.subscribeClick(onClick);
 
     return () => {
+      if (base.disposed.current) return;
       chart.unsubscribeClick(onClick);
       markerPlugin.detach();
       if (strike) candles.removePriceLine(strike);
