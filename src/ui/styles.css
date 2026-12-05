@@ -103,6 +103,8 @@ main { min-height: calc(100vh - 100px); }
 .tabs button.active { background: var(--accent); border-color: var(--accent); color: white; }
 .check { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; }
 .check input { padding: 0; }
+.overlay-toggle { font-size: 12px; padding: 4px 10px; }
+.tabs button.overlay-toggle.active { background: rgba(242, 201, 76, 0.15); border-color: #f2c94c; color: #f2c94c; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0; color: var(--muted); }
 .legend-group { color: var(--text); min-width: 96px; }
 .chart { height: clamp(240px, 45vh, 460px);border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -246,6 +248,7 @@ main { min-height: calc(100vh - 100px); }
   .replay-top { padding: 8px 8px 4px; }
   .toolbar { gap: 6px; margin-bottom: 4px; }
   .toolbar .tabs button { min-height: 36px; padding: 0 10px; }
+  .toolbar .tabs button.overlay-toggle { padding: 0 8px; }
   .check { margin-left: 2px; font-size: 13px; }
   .note { margin: 2px 4px; }
   .legend-full, .replay-bottom .table.trades, .replay-bottom .detail { display: none; }

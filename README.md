@@ -36,6 +36,7 @@ TradeMind plots your Webull options orders on the underlying's minute chart: whe
 
   > At 10:32 you were bullish on SPX and bought 2 × 7305 Call at an average of 1.35. You held for 18 min while SPY (standing in for SPX) rose 0.30%; you closed at 1.80, making $90.00. Right · Profit.
 - Tag a trade (planned, impulsive, chasing, revenge, hesitant) and add a one-line note; the Summary page compares P&L and win rate by tag.
+- Optional VWAP and EMA 9 / 21 reference lines on the chart (toolbar toggles, off by default). Keyboard: ← → change trade, ↑ ↓ change day; on the phone, swipe the list.
 
 ### Summary
 - Win rate, average win and loss, and bullish vs bearish direction accuracy.

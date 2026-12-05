@@ -16,14 +16,18 @@ import { nyMinuteOfDay, nyOffsetMinutes } from '../core/time';
 import type { OptionTrade } from '../engine/pairing';
 import type { TradeVerdict } from '../engine/verdict';
 import { aggregateBars, priceAtFromBars, type Bar } from '../market/bars';
+import { ema, sampleAtBars, sessionVwap, type LinePoint } from '../market/indicators';
 import {
   BEAR,
   BULL,
   CANDLE_DOWN,
   CANDLE_UP,
   EXIT_COLOR,
+  EMA_FAST_COLOR,
+  EMA_SLOW_COLOR,
   EXPIRED_COLOR,
   VERDICT_COLOR,
+  VWAP_COLOR,
   contractShort,
   money,
 } from './format';
@@ -38,6 +42,8 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string) => void;
   strikeRatio: number;
+  showVwap: boolean;
+  showEma: boolean;
 }
 
 /** Lightweight Charts renders UTC; shift so the axis shows New York time. */
@@ -58,7 +64,7 @@ interface Base {
   disposed: { current: boolean };
 }
 
-export function ReplayChart({ bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio }: Props) {
+export function ReplayChart({ bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio, showVwap, showEma }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [base, setBase] = useState<Base | null>(null);
   const lang = useLang(); // chart labels are drawn on canvas: redraw marks when the language changes
@@ -134,7 +140,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
 
   // 2. Trade marks, lines and the strike line. Updated in place; the visible range is untouched.
   useEffect(() => {
-    if (!base) return;
+    if (!base || base.disposed.current) return;
     const { chart, candles, compact, snap } = base;
     const dim = (color: string, isSel: boolean) => (compact && selectedId && !isSel ? `${color}55` : color);
 
@@ -240,9 +246,38 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
     };
   }, [base, bars, trades, verdicts, selectedId, onSelect, strikeRatio, interval, lang]);
 
+  // 2b. Reference overlays (VWAP, EMA 9/21). Thin, non-interactive, and they never move the view.
+  useEffect(() => {
+    if (!base || base.disposed.current || (!showVwap && !showEma)) return;
+    const { chart, shown } = base;
+    const lines: ISeriesApi<'Line'>[] = [];
+    const draw = (points: LinePoint[], color: string, width: 1 | 2, style: LineStyle) => {
+      if (points.length === 0) return;
+      const line = chart.addSeries(LineSeries, {
+        color,
+        lineWidth: width,
+        lineStyle: style,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      line.setData(points.map((p) => ({ time: toChart(p.time), value: p.value })));
+      lines.push(line);
+    };
+    if (showVwap) draw(sampleAtBars(sessionVwap(bars), shown, interval), VWAP_COLOR, 2, LineStyle.Solid);
+    if (showEma) {
+      draw(ema(shown, 9), EMA_FAST_COLOR, 1, LineStyle.Solid);
+      draw(ema(shown, 21), EMA_SLOW_COLOR, 1, LineStyle.SparseDotted);
+    }
+    return () => {
+      if (base.disposed.current) return;
+      lines.forEach((l) => chart.removeSeries(l));
+    };
+  }, [base, bars, interval, showVwap, showEma]);
+
   // 3. Phone only: when a trade is picked, zoom to it. Runs on selection change, never on its own.
   useEffect(() => {
-    if (!base?.compact) return;
+    if (!base?.compact || base.disposed.current) return;
     const sel = trades.find((t) => t.id === selectedId);
     if (!sel) return;
     // Keep ~40 bars in view: marker size grows with bar width, so zooming in too far makes them huge.

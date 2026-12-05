@@ -10,8 +10,11 @@ import {
   BEAR,
   BULL,
   EXIT_COLOR,
+  EMA_FAST_COLOR,
+  EMA_SLOW_COLOR,
   EXPIRED_COLOR,
   QUADRANT_INFO,
+  VWAP_COLOR,
   VERDICT_COLOR,
   VERDICT_LABEL,
   actionLabel,
@@ -35,7 +38,7 @@ import { Term } from './Term';
 import { useT } from '../i18n';
 
 export function ReplayPage() {
-  const { trades, settings, verdicts, mergeVerdicts, replayTarget, notes } = useApp();
+  const { trades, settings, verdicts, mergeVerdicts, replayTarget, notes, updateSettings } = useApp();
   const tx = useT();
   const r = tx.replay;
 
@@ -235,6 +238,25 @@ export function ReplayPage() {
             <label className="check">
               <input type="checkbox" checked={extended} onChange={(e) => setExtended(e.target.checked)} /> {r.extended}
             </label>
+            {/* Reference overlays; the choice is remembered in settings */}
+            <button
+              type="button"
+              className={`overlay-toggle ${settings.showVwap ? 'active' : ''}`}
+              aria-pressed={settings.showVwap}
+              title={tx.glossary.VWAP[1]}
+              onClick={() => updateSettings({ ...settings, showVwap: !settings.showVwap })}
+            >
+              VWAP
+            </button>
+            <button
+              type="button"
+              className={`overlay-toggle ${settings.showEma ? 'active' : ''}`}
+              aria-pressed={settings.showEma}
+              title={tx.glossary.EMA[1]}
+              onClick={() => updateSettings({ ...settings, showEma: !settings.showEma })}
+            >
+              EMA
+            </button>
           </div>
         </div>
         {cs?.isProxy && (
@@ -251,6 +273,9 @@ export function ReplayPage() {
           <span style={{ color: VERDICT_COLOR.WRONG }}>{r.legendShort.wrong}</span>
           <span style={{ color: VERDICT_COLOR.FLAT }}>{r.legendShort.flat}</span>
           <span>{r.legendShort.dashed}</span>
+          {settings.showVwap && <span style={{ color: VWAP_COLOR }}>━ VWAP</span>}
+          {settings.showEma && <span style={{ color: EMA_FAST_COLOR }}>━ EMA9</span>}
+          {settings.showEma && <span style={{ color: EMA_SLOW_COLOR }}>┄ EMA21</span>}
         </div>
         <div className="legend small legend-full">
           <span className="legend-group">{r.legendOrders}</span>
@@ -270,6 +295,14 @@ export function ReplayPage() {
           <span style={{ color: VERDICT_COLOR.FLAT }}>{r.legendFlat}</span>
           <span>{r.legendStyle}</span>
         </div>
+        {(settings.showVwap || settings.showEma) && (
+          <div className="legend small legend-full">
+            <span className="legend-group">{r.legendOverlays}</span>
+            {settings.showVwap && <span style={{ color: VWAP_COLOR }}>━ <Term k="VWAP" /></span>}
+            {settings.showEma && <span style={{ color: EMA_FAST_COLOR }}>━ <Term k="EMA">EMA 9</Term></span>}
+            {settings.showEma && <span style={{ color: EMA_SLOW_COLOR }}>┄ <Term k="EMA">EMA 21</Term></span>}
+          </div>
+        )}
 
         {error ? (
           <div className="alert">{error}</div>
@@ -287,6 +320,8 @@ export function ReplayPage() {
             selectedId={selectedId}
             onSelect={onSelect}
             strikeRatio={cs?.ratio ?? 1}
+            showVwap={settings.showVwap}
+            showEma={settings.showEma}
           />
         )}
         </div>

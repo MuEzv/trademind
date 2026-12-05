@@ -62,6 +62,9 @@ export interface Settings {
   showExtendedHours: boolean;
   /** SPX ÷ SPY, used to draw SPXW strikes on the SPY proxy chart */
   spxSpyRatio: number;
+  /** Replay chart overlays (reference only) */
+  showVwap: boolean;
+  showEma: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -71,6 +74,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultInterval: 1,
   showExtendedHours: false,
   spxSpyRatio: 10,
+  showVwap: false,
+  showEma: false,
 };
 
 class TradeMindDb extends Dexie {

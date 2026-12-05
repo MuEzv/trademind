@@ -74,6 +74,8 @@ const zh = {
     卖出开仓: ['卖出开仓', '先卖出一张手上没有的期权（做空期权）。卖 Call = 看跌，卖 Put = 看涨。'],
     方向判定: ['方向判定', '比较开仓和平仓时标的价格：往你判断的方向走超过阈值（默认 0.1%）算方向对，反向超过阈值算方向错，其余算横盘。'],
     SPY近似: ['SPY 近似', 'SPX 是指数，免费行情没有它的 K 线，所以用几乎同步的 SPY 来画图和判定方向；行权价按约 10 倍换算。'],
+    VWAP: ['VWAP', '成交量加权均价：从 9:30 开盘起，按成交量加权的平均价格。价格在它上方说明当天买方占优，下方说明卖方占优。只作参考，不是买卖信号。'],
+    EMA: ['EMA', '指数移动均线：EMA 9（浅灰实线）反应快，EMA 21（灰色点线）反应慢，按当前 K 线周期计算。只作参考，不是买卖信号。'],
   } as Record<string, [string, string]>,
   trade: {
     buy: '买入',
@@ -167,6 +169,7 @@ const zh = {
     legendWrong: '━ 方向错',
     legendFlat: '━ 横盘',
     legendStyle: '实线 = 赚钱 · 虚线 = 亏钱',
+    legendOverlays: '参考线：',
     loadingBars: '加载行情中…',
     noBars: (sym: string) => `这一天没有 ${sym} 的行情数据`,
     cardsHead: (n: number) => `${n} 笔交易 · 点卡片在图上定位`,
@@ -360,6 +363,8 @@ const en: Messages = {
     卖出开仓: ['Sell to open', 'Selling an option you do not own (shorting it). Selling a call = bearish, selling a put = bullish.'],
     方向判定: ['Direction verdict', 'Compares the underlying price at entry and exit: a move your way beyond the threshold (default 0.1%) is right, beyond it the other way is wrong, anything smaller is flat.'],
     SPY近似: ['SPY proxy', 'SPX is an index and free data has no SPX candles, so SPY (which tracks it almost exactly) is used for the chart and the verdict; strikes are scaled by about 10.'],
+    VWAP: ['VWAP', 'Volume-weighted average price since the 9:30 open. Price above it means buyers have had the upper hand today, below it sellers. Reference only, not a signal.'],
+    EMA: ['EMA', 'Exponential moving averages on the current candle interval: EMA 9 (light grey, solid) reacts fast, EMA 21 (grey, dotted) slower. Reference only, not a signal.'],
   },
   trade: {
     buy: 'Buy',
@@ -452,6 +457,7 @@ const en: Messages = {
     legendWrong: '━ Wrong',
     legendFlat: '━ Flat',
     legendStyle: 'solid = profit · dashed = loss',
+    legendOverlays: 'Reference:',
     loadingBars: 'Loading market data…',
     noBars: (sym) => `No ${sym} market data for this day`,
     cardsHead: (n) => `${n} ${n === 1 ? 'trade' : 'trades'} · tap a card to find it on the chart`,

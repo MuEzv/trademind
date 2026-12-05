@@ -20,6 +20,10 @@ export const EXPIRED_COLOR = '#8a8f98';
 export const CANDLE_UP = '#7d8796';
 export const CANDLE_DOWN = '#4b5361';
 export const VERDICT_COLOR = { RIGHT: '#4da3ff', WRONG: '#ff9f1c', FLAT: '#a78bfa' } as const;
+/** 4. Overlays – thin reference lines: VWAP yellow, EMA 9 light grey, EMA 21 dotted grey */
+export const VWAP_COLOR = '#f2c94c';
+export const EMA_FAST_COLOR = '#d7dbe2';
+export const EMA_SLOW_COLOR = '#9aa1ad';
 
 export function money(n: number | string | null | undefined): string {
   if (n === null || n === undefined) return '—';
