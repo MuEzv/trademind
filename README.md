@@ -59,6 +59,8 @@ npm run dev
 
 Open <http://localhost:5180>.
 
+**On your phone**: run `npm run dev:lan` instead, then open `http://<your computer's LAN IP>:5180` on a phone on the same Wi-Fi. The layout switches to a phone version below 720px wide (bottom tab bar, swipeable day chips, pinned chart, trade cards). Data is stored per browser, so the phone starts empty: import the CSV there too. `dev:lan` makes the dev server reachable by every device on your network, so use it only on a network you trust.
+
 1. **Import**: drop your Webull CSV on the 导入 (Import) page.
 2. **Add a market-data key**: on 设置 → 行情 API key (Settings → Market data API key), enter your Alpaca Key ID and Secret Key and click 验证并保存 (Verify and save).
 3. **Replay**: open 日内复盘 (Intraday replay) and pick a day, or click 拉取行情并判定 (Fetch data and judge) on the 汇总 (Summary) page to judge every trading day at once.

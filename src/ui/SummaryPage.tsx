@@ -127,6 +127,7 @@ export function SummaryPage() {
         <section className="card">
           <h2>{QUADRANT_INFO[quadrant].icon} {QUADRANT_INFO[quadrant].label}（{quadrantTrades.length}）</h2>
           <p className="muted small">{QUADRANT_INFO[quadrant].hint} 点击一行跳到当天复盘图。</p>
+          <div className="table-scroll">
           <table className="table">
             <tbody>
               {quadrantTrades.slice(0, 200).map(({ trade, verdict }) => (
@@ -140,6 +141,7 @@ export function SummaryPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 
@@ -180,6 +182,7 @@ function BiasRow({ label, color, b }: { label: string; color: string; b: Accurac
 
 function AccuracyTable({ rows }: { rows: ({ key: string } & AccuracyBucket)[] }) {
   return (
+    <div className="table-scroll">
     <table className="table">
       <thead>
         <tr>
@@ -204,6 +207,7 @@ function AccuracyTable({ rows }: { rows: ({ key: string } & AccuracyBucket)[] })
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 

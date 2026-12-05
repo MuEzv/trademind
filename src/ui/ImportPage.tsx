@@ -35,14 +35,18 @@ export function ImportPage() {
   async function handleFile(file: File) {
     setError(null);
     setPreview(null);
-    const text = await file.text();
-    if (!isWebullExport(text)) {
-      setError('这个文件看起来不是 Webull 的订单记录 CSV（缺少“代码 / 方向 / 已成交 / 成交均价 / 成交时间”等列）。');
-      return;
+    try {
+      const text = await file.text();
+      if (!isWebullExport(text)) {
+        setError('这个文件看起来不是 Webull 的订单记录 CSV（缺少“代码 / 方向 / 已成交 / 成交均价 / 成交时间”等列）。');
+        return;
+      }
+      const batchId = newId();
+      const result = parseWebullCsv(text, batchId);
+      setPreview({ fileName: file.name, batchId, result, existing: await countExisting(result) });
+    } catch (e) {
+      setError(`读取文件失败：${(e as Error).message}`);
     }
-    const batchId = crypto.randomUUID();
-    const result = parseWebullCsv(text, batchId);
-    setPreview({ fileName: file.name, batchId, result, existing: await countExisting(result) });
   }
 
   async function confirm() {
@@ -72,7 +76,7 @@ export function ImportPage() {
     <div className="page narrow">
       <h1>导入 Webull 期权记录</h1>
       <p className="muted">
-        在 Webull App 的历史订单页导出 CSV，拖到下面。文件只在本机解析，不会上传。
+        在 Webull App 的历史订单页导出 CSV，拖到下面或点选文件。文件只在本机解析，不会上传。
       </p>
 
       <label
@@ -89,9 +93,21 @@ export function ImportPage() {
           if (f) handleFile(f);
         }}
       >
-        <input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
-        <strong>拖入 CSV 文件</strong>
-        <span className="muted">或点击选择文件</span>
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = ''; // let the same file be picked again
+            if (f) handleFile(f);
+          }}
+        />
+        <strong className="desktop-only">拖入 CSV 文件</strong>
+        <span className="muted desktop-only">或点击选择文件</span>
+        <strong className="mobile-only">选择 Webull 期权订单 CSV</strong>
+        <span className="muted small mobile-only">从“文件”App 或下载目录选取 · 只在本机解析</span>
+        <span className="button primary mobile-only">选择文件</span>
       </label>
 
       {error && <div className="alert">{error}</div>}
@@ -136,6 +152,7 @@ export function ImportPage() {
         {batches.length === 0 ? (
           <p className="muted">还没有导入任何文件。</p>
         ) : (
+          <div className="table-scroll">
           <table className="table">
             <thead>
               <tr>
@@ -164,10 +181,25 @@ export function ImportPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </div>
   );
+}
+
+/**
+ * crypto.randomUUID() only exists in secure contexts (HTTPS or localhost), so it is
+ * undefined when a phone opens the dev server by LAN IP over plain http.
+ * getRandomValues works everywhere.
+ */
+function newId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 function confirmDialog(msg: string) {

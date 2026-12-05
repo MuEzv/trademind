@@ -35,7 +35,7 @@ button, .button, select, input {
 button, .button { cursor: pointer; }
 button:hover:not(:disabled), .button:hover { border-color: #3d4452; }
 button:disabled { opacity: 0.4; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: white; }
 button.danger, .link.danger { color: var(--bear); }
 button.link { background: none; border: none; color: var(--accent); padding: 0 6px; }
 
@@ -60,8 +60,8 @@ main { min-height: calc(100vh - 100px); }
 .alert { background: rgba(239, 83, 80, 0.12); border: 1px solid rgba(239, 83, 80, 0.4); padding: 10px 12px; border-radius: 8px; margin: 12px 0; }
 .note { color: #d9b45a; font-size: 12px; margin: 6px 0; }
 .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
 
 .dropzone {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -138,3 +138,106 @@ main { min-height: calc(100vh - 100px); }
 .cal-day { height: 38px; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; background: var(--panel-2); border-color: transparent; }
 .cal-day:disabled { opacity: 0.35; }
 .cal-pnl { font-size: 10px; }
+
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* ---------- Phone-only pieces, hidden on desktop ---------- */
+.trade-cards, .legend-compact, .day-date-short, .tab-label-short, .tab-icon, .mobile-only { display: none; }
+.topbar nav button { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Phone layout ---------- */
+@media (max-width: 720px) {
+  :root { --tabbar-h: calc(60px + env(safe-area-inset-bottom)); }
+  .desktop-only { display: none !important; }
+  .mobile-only { display: revert; }
+  span.mobile-only, strong.mobile-only { display: inline; }
+  .button.mobile-only { display: inline-flex; }
+  button, .button, select, input { min-height: 40px; }
+  input[type='checkbox'] { min-height: 0; }
+  button.link { min-height: 0; padding: 6px; }
+
+  /* Header shrinks to the brand; tabs become a fixed bottom bar */
+  .topbar { padding: 0 16px; height: 48px; padding-top: env(safe-area-inset-top); height: calc(48px + env(safe-area-inset-top)); }
+  .topbar nav.tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    height: var(--tabbar-h); padding-bottom: env(safe-area-inset-bottom);
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0;
+    background: var(--panel); border-top: 1px solid var(--line);
+  }
+  .topbar nav.tabbar button {
+    flex-direction: column; justify-content: center; gap: 3px; border: 0; border-radius: 0;
+    background: none; color: var(--muted); font-size: 11px; padding: 0; min-height: 0;
+  }
+  .topbar nav.tabbar button.active { background: none; color: var(--accent); }
+  .tab-icon { display: block; }
+  .tab-label { display: none; }
+  .tab-label-short { display: inline; }
+  main { min-height: 0; }
+  .footer { padding: 12px 16px calc(var(--tabbar-h) + 12px); }
+
+  .page { padding: 12px; }
+  .page-head { gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 18px; }
+  .card { padding: 14px; border-radius: 12px; }
+  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stat { min-width: 0; }
+  .actions button, .actions .button { flex: 1; min-height: 44px; }
+
+  /* Import: no drag-and-drop on phones, so the zone is a big file button */
+  .dropzone { padding: 28px 16px; text-align: center; margin: 12px 0; }
+  .dropzone .button { margin-top: 6px; min-height: 44px; padding: 0 22px; border-radius: 22px; align-items: center; font-weight: 600; }
+
+  /* Summary */
+  .bias-row > span:first-child { width: 56px !important; }
+  .quad { min-height: 64px; }
+  .calendar { justify-content: center; }
+
+  /* Settings: stack label / input / hint */
+  .form label, .form.keys label { grid-template-columns: 1fr; gap: 6px; }
+  .form label input { width: 100%; min-height: 44px; }
+  .form label.check { min-height: 44px; }
+  .key-saved { flex-direction: column; align-items: stretch; }
+  .key-saved .actions button { white-space: nowrap; }
+
+  /* Replay: day chips on top, chart pinned, cards scroll */
+  .replay {
+    display: flex; flex-direction: column;
+    height: calc(100dvh - 48px - env(safe-area-inset-top) - var(--tabbar-h));
+  }
+  .days {
+    flex: none; display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden;
+    border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; scrollbar-width: none;
+  }
+  .days::-webkit-scrollbar { display: none; }
+  .days-title, .day .small, .day-date { display: none; }
+  .day-date-short { display: inline; }
+  .day {
+    flex: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+    width: auto; min-width: 76px; min-height: 44px; margin: 0; padding: 4px 10px;
+    border: 1px solid var(--line); border-radius: 10px; font-size: 12px;
+  }
+  .day > span:last-of-type { font-size: 13px; font-weight: 600; }
+  .day.active { border-color: var(--accent); }
+  .replay-top { padding: 8px 8px 4px; }
+  .toolbar { gap: 6px; margin-bottom: 4px; }
+  .toolbar .tabs button { min-height: 36px; padding: 0 10px; }
+  .check { margin-left: 2px; font-size: 13px; }
+  .note { margin: 2px 4px; }
+  .legend-full, .replay-bottom .table.trades, .replay-bottom .detail { display: none; }
+  .legend-compact { display: flex; gap: 10px; margin: 4px 4px 0; font-size: 11px; }
+  .chart { height: clamp(220px, 40dvh, 340px); border-radius: 10px; }
+  .replay-bottom { padding: 8px 12px 12px; }
+  .trade-cards { display: flex; flex-direction: column; gap: 8px; }
+  .trade-cards-head { padding: 0 4px; }
+  .trade-card {
+    display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left;
+    padding: 12px; border-radius: 12px; background: var(--panel); border-color: var(--line);
+  }
+  .trade-card.selected { background: #1b2333; border-color: var(--accent); }
+  .tc-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .tc-main { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .tc-verdict { display: inline-flex; align-items: center; gap: 6px; color: #c9ccd3; white-space: nowrap; }
+  .tc-line { width: 14px; height: 0; border-top-width: 2px; }
+  .tc-recap { margin: 4px 0 0; font-size: 13px; line-height: 1.6; color: var(--text); }
+  .tc-hint { margin: 0; }
+}

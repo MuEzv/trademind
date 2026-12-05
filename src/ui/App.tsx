@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { OptionFill } from '../core/types';
 import { db, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from '../db/db';
@@ -86,21 +87,29 @@ export function App() {
     },
   };
 
-  const tabs: [Page, string][] = [
-    ['import', '导入'],
-    ['replay', '日内复盘'],
-    ['summary', '汇总'],
-    ['settings', '设置'],
+  const tabs: [Page, string, string][] = [
+    ['import', '导入', '导入'],
+    ['replay', '日内复盘', '复盘'],
+    ['summary', '汇总', '汇总'],
+    ['settings', '设置', '设置'],
   ];
 
   return (
     <Ctx.Provider value={value}>
       <header className="topbar">
         <div className="brand">TradeMind <span>期权日内复盘</span></div>
-        <nav>
-          {tabs.map(([p, label]) => (
-            <button key={p} className={page === p ? 'active' : ''} onClick={() => setPage(p)}>
-              {label}
+        {/* Top tabs on desktop; fixed bottom tab bar on phones (see styles.css) */}
+        <nav className="tabbar">
+          {tabs.map(([p, label, short]) => (
+            <button
+              key={p}
+              className={page === p ? 'active' : ''}
+              aria-current={page === p ? 'page' : undefined}
+              onClick={() => setPage(p)}
+            >
+              <TabIcon page={p} />
+              <span className="tab-label">{label}</span>
+              <span className="tab-label-short">{short}</span>
             </button>
           ))}
         </nav>
@@ -123,5 +132,35 @@ export function App() {
         <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView Lightweight Charts™</a> 提供
       </footer>
     </Ctx.Provider>
+  );
+}
+
+function TabIcon({ page }: { page: Page }) {
+  const paths: Record<Page, ReactNode> = {
+    import: <path d="M12 3v12M7 10l5 5 5-5M4 19h16" />,
+    replay: (
+      <>
+        <path d="M4 18l5-6 4 3 7-9" />
+        <path d="M4 21h16" />
+      </>
+    ),
+    summary: (
+      <>
+        <rect x="4" y="12" width="4" height="8" />
+        <rect x="10" y="7" width="4" height="13" />
+        <rect x="16" y="4" width="4" height="16" />
+      </>
+    ),
+    settings: (
+      <>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
+      </>
+    ),
+  };
+  return (
+    <svg className="tab-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      {paths[page]}
+    </svg>
   );
 }

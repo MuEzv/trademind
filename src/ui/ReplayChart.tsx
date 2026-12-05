@@ -55,9 +55,13 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
     const shown = aggregateBars(session, interval);
     if (shown.length === 0) return;
 
+    // Phone-width chart: smaller marks, labels only on the selected trade, others dimmed.
+    const compact = el.clientWidth < 600;
+    const dim = (color: string, isSel: boolean) => (compact && selectedId && !isSel ? `${color}55` : color);
+
     const chart = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: '#14161b' }, textColor: '#c9ccd3', attributionLogo: true },
+      layout: { background: { type: ColorType.Solid, color: '#14161b' }, textColor: '#c9ccd3', attributionLogo: true, fontSize: compact ? 10 : 12 },
       grid: { vertLines: { color: '#1f232b' }, horzLines: { color: '#1f232b' } },
       timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#2a2f38' },
       rightPriceScale: { borderColor: '#2a2f38' },
@@ -86,33 +90,37 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
       return best;
     };
 
-    const labelAll = trades.length <= 20;
+    const labelAll = !compact && trades.length <= 20;
     const markers: SeriesMarker<Time>[] = [];
     const openTimes = new Map<number, string>();
     for (const t of trades) {
       const selected = t.id === selectedId;
       const bull = t.bias === 'BULLISH';
+      // Phone: unselected trades get only their first entry arrow (the line already shows the exit).
+      const sparse = compact && !selected;
       t.entries.forEach((leg, i) => {
         const time = snap(leg.time);
         if (i === 0) openTimes.set(toChart(time), t.id);
+        if (sparse && i > 0) return;
         markers.push({
           time: toChart(time),
           position: bull ? 'belowBar' : 'aboveBar',
           shape: bull ? 'arrowUp' : 'arrowDown',
-          color: bull ? BULL : BEAR,
-          size: selected ? 2 : 1,
+          color: dim(bull ? BULL : BEAR, selected),
+          size: compact ? (selected ? 0.8 : 0.4) : selected ? 2 : 1,
           text: i === 0 && (labelAll || selected) ? `${contractShort(t)}×${t.quantity}` : '',
         });
       });
       t.exits.forEach((leg, i) => {
+        if (sparse) return;
         const last = i === t.exits.length - 1;
         const pnlText = last && t.pnl !== null ? money(t.pnl).replace('.00', '') : '';
         markers.push({
           time: toChart(snap(leg.time)),
           position: bull ? 'aboveBar' : 'belowBar',
           shape: 'circle',
-          color: leg.synthetic ? EXPIRED_COLOR : EXIT_COLOR,
-          size: selected ? 1.5 : 0.8,
+          color: dim(leg.synthetic ? EXPIRED_COLOR : EXIT_COLOR, selected),
+          size: compact ? 0.6 : selected ? 1.5 : 0.8,
           text: selected ? `${leg.synthetic ? '到期 ' : ''}${pnlText}` : '',
         });
       });
@@ -126,8 +134,8 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
           const v = verdicts.get(t.id)?.verdict;
           const win = Number(t.pnl ?? 0) > 0;
           const line = chart.addSeries(LineSeries, {
-            color: v && v !== 'NO_DATA' ? VERDICT_COLOR[v] : EXPIRED_COLOR,
-            lineWidth: selected ? 4 : 2,
+            color: dim(v && v !== 'NO_DATA' ? VERDICT_COLOR[v] : EXPIRED_COLOR, selected),
+            lineWidth: compact ? (selected ? 3 : 1) : selected ? 4 : 2,
             lineStyle: win ? LineStyle.Solid : LineStyle.Dashed,
             priceLineVisible: false,
             lastValueVisible: false,
@@ -171,6 +179,14 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
     });
 
     chart.timeScale().fitContent();
+    // On a phone a whole session is too dense to read: zoom to the selected trade with some context.
+    if (compact && sel) {
+      // Keep ~40+ bars in view: marker size grows with bar width, so zooming in too far makes them huge.
+      const pad = interval * 20 * 60;
+      const from = toChart(snap(sel.openedAt) - pad);
+      const to = toChart(snap(sel.closedAt ?? sel.openedAt) + pad);
+      chart.timeScale().setVisibleRange({ from, to });
+    }
     return () => chart.remove();
   }, [bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio]);
 
