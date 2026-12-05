@@ -61,6 +61,8 @@ class TradeMindDb extends Dexie {
   fills!: Table<OptionFill, string>;
   candles!: Table<CandleCache, string>;
   settings!: Table<{ key: string; value: Settings }, string>;
+  /** API credentials. Kept out of JSON backups on purpose. */
+  secrets!: Table<{ key: string; value: string }, string>;
 
   constructor() {
     super('trademind');
@@ -71,6 +73,7 @@ class TradeMindDb extends Dexie {
       candles: 'key, symbol, date',
       settings: 'key',
     });
+    this.version(2).stores({ secrets: 'key' });
   }
 }
 

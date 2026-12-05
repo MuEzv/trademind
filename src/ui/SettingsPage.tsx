@@ -1,7 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Settings } from '../db/db';
 import { clearAll, exportAll, importAll } from '../db/repo';
-import { fetchAlpacaMinuteBars } from '../market/alpaca';
+import { MarketDataError, fetchAlpacaMinuteBars } from '../market/alpaca';
+import {
+  clearAlpacaCredentials,
+  getAlpacaCredentials,
+  maskKey,
+  saveAlpacaCredentials,
+  type AlpacaCredentials,
+} from '../market/credentials';
 import { useApp } from './App';
 
 function lastWeekday(): string {
@@ -10,28 +17,152 @@ function lastWeekday(): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Fetch one day of SPY bars to check that the keys work. */
+async function testConnection(creds: AlpacaCredentials | null): Promise<string> {
+  const date = lastWeekday();
+  const bars = await fetchAlpacaMinuteBars('SPY', date, creds);
+  return bars.length
+    ? `✅ 连接正常：${date} 拉到 SPY ${bars.length} 根 1 分钟 K 线`
+    : `⚠️ 连接正常，但 ${date} 没有数据（可能是假日）`;
+}
+
+function AlpacaKeyCard() {
+  const [saved, setSaved] = useState<AlpacaCredentials | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [keyId, setKeyId] = useState('');
+  const [secret, setSecret] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    getAlpacaCredentials().then((c) => {
+      setSaved(c);
+      setEditing(!c);
+    });
+  }, []);
+
+  async function testAndSave() {
+    const creds = { keyId: keyId.trim(), secretKey: secret.trim() };
+    if (!creds.keyId || !creds.secretKey) {
+      setStatus('❌ 请同时填写 Key ID 和 Secret Key');
+      return;
+    }
+    setBusy(true);
+    setStatus('正在验证…');
+    try {
+      const result = await testConnection(creds);
+      await saveAlpacaCredentials(creds);
+      setSaved(creds);
+      setEditing(false);
+      setKeyId('');
+      setSecret('');
+      setStatus(`${result}，已保存`);
+    } catch (e) {
+      const auth = e instanceof MarketDataError && e.kind === 'AUTH';
+      setStatus(auth ? '❌ Key 无效：请确认复制的是 Paper 账户的 Key ID 和 Secret Key，没有多余空格' : `❌ ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retest() {
+    setBusy(true);
+    setStatus('测试中…');
+    try {
+      setStatus(await testConnection(saved));
+    } catch (e) {
+      setStatus(`❌ ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm('删除本机保存的 Alpaca API key？')) return;
+    await clearAlpacaCredentials();
+    setSaved(null);
+    setEditing(true);
+    setStatus('已删除');
+  }
+
+  return (
+    <section className="card">
+      <h2>行情 API key（Alpaca）</h2>
+      <p className="muted small">
+        复盘图需要标的的分钟 K 线，数据来自 Alpaca 的免费行情。Key 只保存在这个浏览器里，不会写进备份文件，也不会发给除 Alpaca 以外的任何地方。
+      </p>
+
+      {saved && !editing ? (
+        <div className="key-saved">
+          <span>
+            已保存 · Key ID <code>{maskKey(saved.keyId)}</code>
+          </span>
+          <div className="actions">
+            <button disabled={busy} onClick={retest}>测试连接</button>
+            <button onClick={() => { setEditing(true); setStatus(null); }}>更换</button>
+            <button className="danger" onClick={remove}>删除</button>
+          </div>
+        </div>
+      ) : (
+        <div className="form keys">
+          <label>
+            Key ID
+            <input
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="PK…"
+              value={keyId}
+              onChange={(e) => setKeyId(e.target.value)}
+            />
+          </label>
+          <label>
+            Secret Key
+            <input
+              type={showSecret ? 'text' : 'password'}
+              autoComplete="off"
+              spellCheck={false}
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+            <button className="link" type="button" onClick={() => setShowSecret(!showSecret)}>
+              {showSecret ? '隐藏' : '显示'}
+            </button>
+          </label>
+          <div className="actions">
+            <button className="primary" disabled={busy} onClick={testAndSave}>
+              {busy ? '验证中…' : '验证并保存'}
+            </button>
+            {saved && <button onClick={() => { setEditing(false); setStatus(null); }}>取消</button>}
+          </div>
+          <details className="small help">
+            <summary>怎么获取 key？</summary>
+            <ol>
+              <li>
+                打开 <a href="https://alpaca.markets" target="_blank" rel="noreferrer">alpaca.markets</a> 用邮箱注册，只需要模拟交易（Paper Trading）账户，不用入金。
+              </li>
+              <li>登录后进入 Paper 账户控制台，在右侧 API Keys 点 Generate New Keys。</li>
+              <li>把 Key ID 和 Secret Key 分别粘贴到上面。Secret 只显示一次，记得另外保存。</li>
+            </ol>
+          </details>
+        </div>
+      )}
+      {status && <p className="small">{status}</p>}
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const { settings, updateSettings, reload } = useApp();
   const [draft, setDraft] = useState<Settings>(settings);
   const [msg, setMsg] = useState<string | null>(null);
-  const [apiStatus, setApiStatus] = useState<string | null>(null);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...draft, [k]: v });
 
   async function save() {
     await updateSettings(draft);
     setMsg('已保存');
-  }
-
-  async function testApi() {
-    setApiStatus('测试中…');
-    try {
-      const date = lastWeekday();
-      const bars = await fetchAlpacaMinuteBars('SPY', date);
-      setApiStatus(bars.length ? `✅ 连接正常：${date} 拉到 SPY ${bars.length} 根 1 分钟 K 线` : `⚠️ 连接正常，但 ${date} 没有数据（可能是假日）`);
-    } catch (e) {
-      setApiStatus(`❌ ${(e as Error).message}`);
-    }
   }
 
   async function doExport() {
@@ -64,14 +195,7 @@ export function SettingsPage() {
     <div className="page narrow">
       <h1>设置</h1>
 
-      <section className="card">
-        <h2>行情（Alpaca）</h2>
-        <p className="muted small">
-          API key 写在项目根目录的 <code>.env.local</code>（参考 <code>.env.example</code>），只由本地开发服务器读取，不会出现在网页里。修改后需重启 <code>npm run dev</code>。
-        </p>
-        <button onClick={testApi}>测试连接</button>
-        {apiStatus && <p className="small">{apiStatus}</p>}
-      </section>
+      <AlpacaKeyCard />
 
       <section className="card form">
         <h2>判定与计算</h2>

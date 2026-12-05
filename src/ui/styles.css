@@ -120,6 +120,11 @@ main { min-height: calc(100vh - 100px); }
 
 .form label { display: grid; grid-template-columns: 200px 160px 1fr; gap: 10px; align-items: center; margin: 8px 0; }
 .form label.check { display: flex; }
+.form.keys label { grid-template-columns: 100px minmax(0, 420px) auto; }
+.key-saved { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.key-saved .actions { margin-top: 0; }
+.help { margin-top: 12px; color: var(--muted); }
+.help ol { padding-left: 18px; line-height: 1.7; }
 
 .calendar { display: flex; flex-wrap: wrap; gap: 20px; }
 .month-title { color: var(--muted); margin-bottom: 6px; }

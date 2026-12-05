@@ -1,5 +1,6 @@
 import type { ParseResult } from '../core/types';
 import { WEBULL_PARSER_VERSION } from '../parsers/webull';
+import { clearAlpacaCredentials } from '../market/credentials';
 import { db, type ImportBatch } from './db';
 
 /** Write a parsed file. Fills already stored (same id) are skipped. */
@@ -63,7 +64,15 @@ export async function importAll(json: string): Promise<number> {
 }
 
 export async function clearAll(): Promise<void> {
-  await db.transaction('rw', [db.batches, db.rawRows, db.fills, db.candles, db.settings], async () => {
-    await Promise.all([db.batches.clear(), db.rawRows.clear(), db.fills.clear(), db.candles.clear(), db.settings.clear()]);
+  await db.transaction('rw', [db.batches, db.rawRows, db.fills, db.candles, db.settings, db.secrets], async () => {
+    await Promise.all([
+      db.batches.clear(),
+      db.rawRows.clear(),
+      db.fills.clear(),
+      db.candles.clear(),
+      db.settings.clear(),
+      db.secrets.clear(),
+    ]);
   });
+  await clearAlpacaCredentials();
 }
