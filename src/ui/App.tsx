@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { OptionFill } from '../core/types';
 import { db, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from '../db/db';
-import { buildTrades, type OptionTrade } from '../engine/pairing';
+import { buildTrades, isCashSettled, settlementKey, type OptionTrade } from '../engine/pairing';
+import { ensureSettlements, loadSettlements, type SettlementNeed } from '../market/settlement';
 import type { TradeVerdict } from '../engine/verdict';
 import { ImportPage } from './ImportPage';
 import { ReplayPage } from './ReplayPage';
@@ -34,11 +35,14 @@ export function App() {
   const [verdicts, setVerdicts] = useState<Map<string, TradeVerdict>>(new Map());
   const [loading, setLoading] = useState(true);
   const [replayTarget, setReplayTarget] = useState<AppState['replayTarget']>(null);
+  /** Estimated index settlement prices for cash-settled expirations */
+  const [settlements, setSettlements] = useState<Record<string, number>>({});
 
   const reload = useCallback(async () => {
-    const [f, s] = await Promise.all([db.fills.toArray(), loadSettings()]);
+    const [f, s, st] = await Promise.all([db.fills.toArray(), loadSettings(), loadSettlements()]);
     setFills(f);
     setSettings(s);
+    setSettlements(st);
     setVerdicts(new Map());
     setLoading(false);
   }, []);
@@ -53,9 +57,35 @@ export function App() {
   }, [loading, fills.length]);
 
   const trades = useMemo(
-    () => buildTrades(fills, { feePerContract: settings.feePerContract }),
-    [fills, settings.feePerContract],
+    () => buildTrades(fills, { feePerContract: settings.feePerContract, settlements }),
+    [fills, settings.feePerContract, settlements],
   );
+
+  // Index options held to expiration settle in cash. Estimate any missing
+  // settlement prices in the background; until then they count as worthless.
+  useEffect(() => {
+    const needs = new Map<string, SettlementNeed>();
+    for (const t of trades) {
+      if (t.status !== 'EXPIRED' || !isCashSettled(t.contract)) continue;
+      const key = settlementKey(t.contract);
+      if (key in settlements) continue;
+      const n = needs.get(key) ?? { key, underlying: t.contract.underlying, root: t.contract.root, date: t.contract.expiration, strikes: [] };
+      n.strikes.push(Number(t.contract.strike));
+      needs.set(key, n);
+    }
+    if (needs.size === 0) return;
+    let cancelled = false;
+    ensureSettlements([...needs.values()])
+      .then(async (changed) => {
+        if (!changed || cancelled) return;
+        setSettlements(await loadSettlements());
+        setVerdicts(new Map());
+      })
+      .catch((e) => console.warn('到期结算价估算失败，按作废处理：', e));
+    return () => {
+      cancelled = true;
+    };
+  }, [trades, settlements]);
 
   const value: AppState = {
     fills,

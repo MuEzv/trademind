@@ -64,7 +64,7 @@ export async function importAll(json: string): Promise<number> {
 }
 
 export async function clearAll(): Promise<void> {
-  await db.transaction('rw', [db.batches, db.rawRows, db.fills, db.candles, db.settings, db.secrets], async () => {
+  await db.transaction('rw', [db.batches, db.rawRows, db.fills, db.candles, db.settings, db.secrets, db.settlements], async () => {
     await Promise.all([
       db.batches.clear(),
       db.rawRows.clear(),
@@ -72,6 +72,7 @@ export async function clearAll(): Promise<void> {
       db.candles.clear(),
       db.settings.clear(),
       db.secrets.clear(),
+      db.settlements.clear(),
     ]);
   });
   await clearAlpacaCredentials();

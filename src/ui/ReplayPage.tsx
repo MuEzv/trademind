@@ -19,6 +19,8 @@ import {
   contractLong,
   describeTrade,
   duration,
+  exitLabel,
+  expiryBadge,
   holdMinutes,
   money,
   pct,
@@ -221,7 +223,7 @@ export function ReplayPage() {
                   {QUADRANT_INFO[verdicts.get(selected.id)!.quadrant!].icon} {QUADRANT_INFO[verdicts.get(selected.id)!.quadrant!].label}
                 </span>
               )}
-              {selected.status === 'EXPIRED' && <span className="badge gray">到期作废（推断）</span>}
+              {selected.status === 'EXPIRED' && <span className="badge gray">{expiryBadge(selected)}</span>}
             </div>
             <p className="sentence">{describeTrade(selected, verdicts.get(selected.id), settings.spxSpyRatio)}</p>
             {verdicts.get(selected.id)?.quadrant && (
@@ -267,7 +269,7 @@ export function ReplayPage() {
                 </div>
                 <div className="tc-row muted small">
                   <span>
-                    ×{t.quantity} · {price(t.avgEntry)} → {t.status === 'EXPIRED' ? '0（到期）' : price(t.avgExit)} · {duration(holdMinutes(t))}
+                    ×{t.quantity} · {price(t.avgEntry)} → {exitLabel(t)} · {duration(holdMinutes(t))}
                   </span>
                   <span className="tc-verdict">
                     <span className="tc-line" style={{ borderTopColor: lineColor, borderTopStyle: win ? 'solid' : 'dashed' }} />
@@ -324,7 +326,7 @@ export function ReplayPage() {
                   <td>{contractLong(t)}</td>
                   <td>{t.quantity}</td>
                   <td>
-                    {price(t.avgEntry)} → {t.status === 'EXPIRED' ? '0（到期）' : price(t.avgExit)}
+                    {price(t.avgEntry)} → {exitLabel(t)}
                   </td>
                   <td>{duration(holdMinutes(t))}</td>
                   <td className={pnlClass(t.pnl)}>{money(t.pnl)}</td>

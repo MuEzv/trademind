@@ -36,6 +36,16 @@ export interface CandleCache {
   complete: boolean;
 }
 
+export interface SettlementCache {
+  /** `${underlying}|${YYYY-MM-DD}` */
+  key: string;
+  /** Estimated settlement price, or null when it could not be estimated */
+  price: number | null;
+  /** Strikes used in the estimate */
+  samples: number;
+  fetchedAt: number;
+}
+
 export interface Settings {
   thresholdPct: number;
   afterExitMinutes: number;
@@ -63,6 +73,8 @@ class TradeMindDb extends Dexie {
   settings!: Table<{ key: string; value: Settings }, string>;
   /** API credentials. Kept out of JSON backups on purpose. */
   secrets!: Table<{ key: string; value: string }, string>;
+  /** Estimated index settlement prices for cash-settled expirations. Derived data. */
+  settlements!: Table<SettlementCache, string>;
 
   constructor() {
     super('trademind');
@@ -74,6 +86,7 @@ class TradeMindDb extends Dexie {
       settings: 'key',
     });
     this.version(2).stores({ secrets: 'key' });
+    this.version(3).stores({ settlements: 'key' });
   }
 }
 

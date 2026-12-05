@@ -12,7 +12,7 @@ export interface TradeLeg {
 }
 
 export type TradeStatus = 'OPEN' | 'CLOSED' | 'EXPIRED';
-export type TradeFlag = 'EXPIRED_ASSUMED_WORTHLESS' | 'SPLIT_FILL';
+export type TradeFlag = 'EXPIRED_ASSUMED_WORTHLESS' | 'EXPIRED_CASH_SETTLED' | 'SPLIT_FILL';
 
 export interface OptionTrade {
   id: string;
@@ -33,6 +33,8 @@ export interface OptionTrade {
   fees: string;
   /** Net P&L (gross − fees), null while open */
   pnl: string | null;
+  /** Underlying settlement price used for a cash-settled expiration (estimated) */
+  settlement?: string;
   flags: TradeFlag[];
 }
 
@@ -41,6 +43,31 @@ export interface PairingOptions {
   feePerContract?: string;
   /** Positions whose expiration close is before this instant are treated as expired. */
   asOf?: number;
+  /**
+   * Settlement prices of cash-settled underlyings, keyed `${underlying}|${YYYY-MM-DD}`.
+   * Positions in those options held to expiration settle at intrinsic value
+   * instead of being assumed worthless.
+   */
+  settlements?: Record<string, number>;
+}
+
+/** Index options are cash-settled at expiration; equity / ETF options are exercised instead. */
+const CASH_SETTLED = new Set(['SPX', 'XSP', 'NDX', 'RUT']);
+
+export function isCashSettled(contract: OptionContract): boolean {
+  return CASH_SETTLED.has(contract.underlying);
+}
+
+export function settlementKey(contract: OptionContract): string {
+  return `${contract.underlying}|${contract.expiration}`;
+}
+
+/** Intrinsic value per share at the given underlying price. */
+export function intrinsicValue(contract: OptionContract, underlyingPrice: number): Decimal {
+  const strike = new Decimal(contract.strike);
+  const s = new Decimal(underlyingPrice);
+  const v = contract.optionType === 'CALL' ? s.minus(strike) : strike.minus(s);
+  return Decimal.max(v, 0);
 }
 
 export function biasOf(direction: Direction, optionType: OptionContract['optionType']): Bias {
@@ -70,6 +97,7 @@ interface Draft {
   entries: TradeLeg[];
   exits: TradeLeg[];
   flags: Set<TradeFlag>;
+  settlement?: number;
 }
 
 function finalize(d: Draft, status: TradeStatus, feePerContract: Decimal): OptionTrade {
@@ -99,6 +127,7 @@ function finalize(d: Draft, status: TradeStatus, feePerContract: Decimal): Optio
     grossPnl: gross?.toString() ?? null,
     fees: fees.toString(),
     pnl: gross ? gross.minus(fees).toString() : null,
+    ...(d.settlement !== undefined ? { settlement: String(d.settlement) } : {}),
     flags: [...d.flags],
   };
 }
@@ -159,14 +188,20 @@ export function buildTrades(fills: OptionFill[], opts: PairingOptions = {}): Opt
     if (draft) {
       const expiry = expirationTime(draft.contract);
       if (expiry <= asOf) {
+        const settle = isCashSettled(draft.contract) ? opts.settlements?.[settlementKey(draft.contract)] : undefined;
         draft.exits.push({
           fillId: 'EXPIRATION',
           quantity: Math.abs(position),
-          price: '0',
+          price: settle === undefined ? '0' : intrinsicValue(draft.contract, settle).toString(),
           time: expiry,
           synthetic: true,
         });
-        draft.flags.add('EXPIRED_ASSUMED_WORTHLESS');
+        if (settle === undefined) {
+          draft.flags.add('EXPIRED_ASSUMED_WORTHLESS');
+        } else {
+          draft.flags.add('EXPIRED_CASH_SETTLED');
+          draft.settlement = settle;
+        }
         trades.push(finalize(draft, 'EXPIRED', fee));
       } else {
         trades.push(finalize(draft, 'OPEN', fee));

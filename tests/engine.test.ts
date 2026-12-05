@@ -99,6 +99,31 @@ describe('buildTrades', () => {
     expect(t.flags).toContain('EXPIRED_ASSUMED_WORTHLESS');
   });
 
+  it('cash-settles an in-the-money index option at its intrinsic value', () => {
+    const settlements = { 'SPX|2026-12-04': 7296.4 };
+    const [t] = buildTrades([fill(PUT, 'BUY', 2, '1.5', '15:50')], { asOf, settlements });
+    expect(t.status).toBe('EXPIRED');
+    expect(t.exits[0].price).toBe('3.6');
+    expect(t.pnl).toBe('420');
+    expect(t.settlement).toBe('7296.4');
+    expect(t.flags).toContain('EXPIRED_CASH_SETTLED');
+    expect(t.flags).not.toContain('EXPIRED_ASSUMED_WORTHLESS');
+  });
+
+  it('settles an out-of-the-money index option at zero when the settlement is known', () => {
+    const [t] = buildTrades([fill(CALL, 'BUY', 1, '0.8', '15:40')], { asOf, settlements: { 'SPX|2026-12-04': 7296.4 } });
+    expect(t.exits[0].price).toBe('0');
+    expect(t.pnl).toBe('-80');
+    expect(t.flags).toContain('EXPIRED_CASH_SETTLED');
+  });
+
+  it('ignores settlements for options that are not cash-settled', () => {
+    const spy = 'SPY261204P00700000';
+    const [t] = buildTrades([fill(spy, 'BUY', 1, '0.5', '15:40')], { asOf, settlements: { 'SPY|2026-12-04': 690 } });
+    expect(t.exits[0].price).toBe('0');
+    expect(t.flags).toContain('EXPIRED_ASSUMED_WORTHLESS');
+  });
+
   it('keeps unexpired positions open', () => {
     const [t] = buildTrades([fill(LATER, 'BUY', 1, '2', '10:00')], { asOf });
     expect(t.status).toBe('OPEN');

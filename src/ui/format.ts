@@ -111,7 +111,10 @@ export function describeTrade(t: OptionTrade, v: TradeVerdict | undefined, spxSp
     s += `持有 ${duration(mins)}，`;
   }
   if (t.status === 'EXPIRED') {
-    s += `持有到到期，按作废（价值 0）计算，${Number(t.pnl) >= 0 ? '赚' : '亏'}了 ${money(Math.abs(Number(t.pnl))).replace('+', '')}。`;
+    const how = t.settlement
+      ? `按到期现金结算，估算 ${t.contract.underlying} 收盘约 ${t.settlement}，每张结算 ${price(t.avgExit)}`
+      : '按作废（价值 0）计算';
+    s += `持有到到期，${how}，${Number(t.pnl) >= 0 ? '赚' : '亏'}了 ${money(Math.abs(Number(t.pnl))).replace('+', '')}。`;
   } else {
     s += `你以 ${price(t.avgExit)} 平仓，${Number(t.pnl) >= 0 ? '赚' : '亏'}了 ${money(Math.abs(Number(t.pnl))).replace('+', '')}。`;
   }
@@ -122,4 +125,15 @@ export function describeTrade(t: OptionTrade, v: TradeVerdict | undefined, spxSp
     else if (sameWay < -0.1) s += ` 平仓后标的反向走了 ${Math.abs(v.afterExitMovePct).toFixed(2)}%，跑得及时。`;
   }
   return s;
+}
+
+/** Exit column text: average exit, or the expiration outcome. */
+export function exitLabel(t: OptionTrade): string {
+  if (t.status !== 'EXPIRED') return price(t.avgExit);
+  return t.settlement ? `${price(t.avgExit)}（到期结算）` : '0（到期）';
+}
+
+/** Badge text for a trade held to expiration. */
+export function expiryBadge(t: OptionTrade): string {
+  return t.settlement ? `到期现金结算（估算 ${t.contract.underlying}≈${t.settlement}）` : '到期作废（推断）';
 }

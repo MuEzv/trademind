@@ -24,6 +24,30 @@ interface AlpacaBar {
 const RECENT_LIMIT_MS = 16 * 60_000;
 
 /**
+ * GET a JSON resource from Alpaca's market data API through the local /alpaca
+ * dev proxy. Keys entered in Settings are sent as headers; without them the
+ * proxy falls back to ALPACA_KEY_ID / ALPACA_SECRET_KEY from the env file.
+ */
+export async function alpacaGetJson<T>(path: string, params: URLSearchParams, credentials?: AlpacaCredentials | null): Promise<T> {
+  const creds = credentials === undefined ? await getAlpacaCredentials() : credentials;
+  const headers: HeadersInit = creds
+    ? { 'APCA-API-KEY-ID': creds.keyId, 'APCA-API-SECRET-KEY': creds.secretKey }
+    : {};
+  let res: Response;
+  try {
+    res = await fetch(`/alpaca${path}?${params}`, { headers });
+  } catch (e) {
+    throw new MarketDataError('NETWORK', `无法连接行情服务：${(e as Error).message}`);
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new MarketDataError('AUTH', 'Alpaca API key 无效或未填写，请到“设置”页填写 Key ID 和 Secret Key');
+  }
+  if (res.status === 429) throw new MarketDataError('RATE_LIMIT', 'Alpaca 请求过于频繁，请稍后再试');
+  if (!res.ok) throw new MarketDataError('HTTP', `行情请求失败：HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/**
  * Fetch 1-minute SIP bars for one New York trading day (04:00–20:00 ET)
  * through the local /alpaca dev proxy, which adds the API keys.
  */
@@ -32,12 +56,6 @@ export async function fetchAlpacaMinuteBars(
   date: string,
   credentials?: AlpacaCredentials | null,
 ): Promise<Bar[]> {
-  const creds = credentials === undefined ? await getAlpacaCredentials() : credentials;
-  // Keys entered in Settings are sent to the local proxy; without them the proxy
-  // falls back to ALPACA_KEY_ID / ALPACA_SECRET_KEY from .env.local.
-  const headers: HeadersInit = creds
-    ? { 'APCA-API-KEY-ID': creds.keyId, 'APCA-API-SECRET-KEY': creds.secretKey }
-    : {};
   const start = nyDateTime(date, 4, 0);
   const end = Math.min(nyDateTime(date, 20, 0), Date.now() - RECENT_LIMIT_MS);
   if (end <= start) return [];
@@ -56,19 +74,11 @@ export async function fetchAlpacaMinuteBars(
     });
     if (pageToken) params.set('page_token', pageToken);
 
-    let res: Response;
-    try {
-      res = await fetch(`/alpaca/v2/stocks/${encodeURIComponent(symbol)}/bars?${params}`, { headers });
-    } catch (e) {
-      throw new MarketDataError('NETWORK', `无法连接行情服务：${(e as Error).message}`);
-    }
-    if (res.status === 401 || res.status === 403) {
-      throw new MarketDataError('AUTH', 'Alpaca API key 无效或未填写，请到“设置”页填写 Key ID 和 Secret Key');
-    }
-    if (res.status === 429) throw new MarketDataError('RATE_LIMIT', 'Alpaca 请求过于频繁，请稍后再试');
-    if (!res.ok) throw new MarketDataError('HTTP', `行情请求失败：HTTP ${res.status}`);
-
-    const json = (await res.json()) as { bars: AlpacaBar[] | null; next_page_token: string | null };
+    const json = await alpacaGetJson<{ bars: AlpacaBar[] | null; next_page_token: string | null }>(
+      `/v2/stocks/${encodeURIComponent(symbol)}/bars`,
+      params,
+      credentials,
+    );
     for (const b of json.bars ?? []) {
       bars.push({ time: Math.floor(Date.parse(b.t) / 1000), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
     }
