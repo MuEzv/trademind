@@ -46,6 +46,14 @@ export interface SettlementCache {
   fetchedAt: number;
 }
 
+/** The trader's own note on one trade (P2). Keyed by the trade id from pairing. */
+export interface TradeNote {
+  tradeId: string;
+  note: string;
+  tags: string[];
+  updatedAt: number;
+}
+
 export interface Settings {
   thresholdPct: number;
   afterExitMinutes: number;
@@ -75,6 +83,8 @@ class TradeMindDb extends Dexie {
   secrets!: Table<{ key: string; value: string }, string>;
   /** Estimated index settlement prices for cash-settled expirations. Derived data. */
   settlements!: Table<SettlementCache, string>;
+  /** Trader's notes and emotion tags, one row per trade. Included in backups. */
+  notes!: Table<TradeNote, string>;
 
   constructor() {
     super('trademind');
@@ -87,6 +97,7 @@ class TradeMindDb extends Dexie {
     });
     this.version(2).stores({ secrets: 'key' });
     this.version(3).stores({ settlements: 'key' });
+    this.version(4).stores({ notes: 'tradeId, updatedAt' });
   }
 }
 

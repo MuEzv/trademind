@@ -141,6 +141,19 @@ main { min-height: calc(100vh - 100px); }
 
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
+/* ---------- Notes & emotion tags ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.note-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.note-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.tag-chip { padding: 4px 12px; border-radius: 999px; font-size: 13px; background: var(--panel-2); color: var(--muted); }
+.tag-chip.on { background: rgba(91, 141, 239, 0.18); border-color: var(--accent); color: #c8d8fb; }
+.tag-chip.static { padding: 1px 8px; font-size: 11px; border: 1px solid var(--accent); }
+.note-field input { width: 100%; }
+.note-status { min-height: 16px; }
+.note-summary { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.note-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.tags-cell { max-width: 280px; }
+
 /* ---------- Phone-only pieces, hidden on desktop ---------- */
 .trade-cards, .legend-compact, .day-date-short, .tab-label-short, .tab-icon, .mobile-only { display: none; }
 .topbar nav button { display: inline-flex; align-items: center; gap: 6px; }
@@ -229,10 +242,15 @@ main { min-height: calc(100vh - 100px); }
   .replay-bottom { padding: 8px 12px 12px; }
   .trade-cards { display: flex; flex-direction: column; gap: 8px; }
   .trade-cards-head { padding: 0 4px; }
-  .trade-card {
+  .trade-card { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .tc-hit {
     display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left;
-    padding: 12px; border-radius: 12px; background: var(--panel); border-color: var(--line);
+    padding: 12px; border: 0; border-radius: 12px; background: none;
   }
+  .trade-card .note-editor { margin: 0 12px 12px; }
+  .tag-chip { min-height: 36px; }
+  .note-field input { min-height: 44px; font-size: 16px; } /* 16px stops iOS zooming into the field */
+  .note-text { max-width: 100%; }
   .trade-card.selected { background: #1b2333; border-color: var(--accent); }
   .tc-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .tc-main { display: flex; gap: 8px; align-items: center; min-width: 0; }

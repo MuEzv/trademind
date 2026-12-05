@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { nyDate } from '../core/time';
 import type { Quadrant } from '../engine/verdict';
-import { summarize, type AccuracyBucket } from '../engine/stats';
+import { summarize, summarizeByTag, type AccuracyBucket } from '../engine/stats';
 import { evaluateAll } from '../market/evaluate';
 import { useApp } from './App';
 import { Stat } from './ImportPage';
@@ -12,7 +12,7 @@ import { Term } from './Term';
 type Range = 'all' | '7' | '30' | string; // string = YYYY-MM
 
 export function SummaryPage() {
-  const { trades, verdicts, mergeVerdicts, settings, openReplay } = useApp();
+  const { trades, verdicts, mergeVerdicts, settings, openReplay, notes } = useApp();
   const [range, setRange] = useState<Range>('all');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +35,8 @@ export function SummaryPage() {
 
   const evaluated = useMemo(() => inRange.map((trade) => ({ trade, verdict: verdicts.get(trade.id) ?? null })), [inRange, verdicts]);
   const s = useMemo(() => summarize(evaluated), [evaluated]);
+  const byTag = useMemo(() => summarizeByTag(evaluated, (id) => notes.get(id)?.tags ?? []), [evaluated, notes]);
+  const anyTagged = byTag.some((r) => r.tag !== '未标记');
   const judgedCount = evaluated.filter((e) => e.trade.pnl !== null && e.verdict).length;
   const missing = s.count - judgedCount;
 
@@ -155,6 +157,43 @@ export function SummaryPage() {
           <AccuracyTable rows={s.byTimeBucket.filter((r) => r.count > 0).map((r) => ({ key: r.bucket, ...r }))} />
         </section>
       </div>
+
+      <section className="card">
+        <h2>按情绪标签</h2>
+        {anyTagged ? (
+          <>
+            <p className="muted small">一笔交易可以有多个标签，会分别计入每个标签。</p>
+            <div className="table-scroll">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th />
+                    <th>笔数</th>
+                    <th>胜率</th>
+                    <th>方向准确率</th>
+                    <th>盈亏</th>
+                    <th>平均每笔</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {byTag.map((r) => (
+                    <tr key={r.tag}>
+                      <td>{r.tag}</td>
+                      <td>{r.count}</td>
+                      <td>{ratio(r.winRate)}</td>
+                      <td>{ratio(r.accuracy)}</td>
+                      <td className={pnlClass(r.pnl)}>{money(r.pnl)}</td>
+                      <td className={pnlClass(r.pnl)}>{money(r.count ? r.pnl / r.count : null)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <p className="muted small">还没有给交易打标签。在“日内复盘”里点开一笔交易，选“计划内 / 冲动 / 追涨 / 报复性交易 / 犹豫”，这里就会按标签对比盈亏和胜率。</p>
+        )}
+      </section>
 
       <section className="card">
         <h2>盈亏日历</h2>

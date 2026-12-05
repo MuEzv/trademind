@@ -1,7 +1,7 @@
 import type { ParseResult } from '../core/types';
 import { WEBULL_PARSER_VERSION } from '../parsers/webull';
 import { clearAlpacaCredentials } from '../market/credentials';
-import { db, type ImportBatch } from './db';
+import { db, type ImportBatch, type TradeNote } from './db';
 
 /** Write a parsed file. Fills already stored (same id) are skipped. */
 export async function commitImport(result: ParseResult, batchId: string, fileName: string): Promise<ImportBatch> {
@@ -47,24 +47,47 @@ export async function deleteBatch(batchId: string): Promise<void> {
   });
 }
 
+/** Save a trade's note and tags; an empty note with no tags removes the row. */
+export async function saveNote(tradeId: string, note: string, tags: string[]): Promise<TradeNote | null> {
+  const text = note.trim();
+  if (!text && tags.length === 0) {
+    await db.notes.delete(tradeId);
+    return null;
+  }
+  const row: TradeNote = { tradeId, note: text, tags, updatedAt: Date.now() };
+  await db.notes.put(row);
+  return row;
+}
+
 export async function exportAll(): Promise<string> {
-  const [batches, fills, settings] = await Promise.all([db.batches.toArray(), db.fills.toArray(), db.settings.toArray()]);
-  return JSON.stringify({ format: 'trademind-export', version: 1, exportedAt: new Date().toISOString(), batches, fills, settings }, null, 2);
+  const [batches, fills, settings, notes] = await Promise.all([
+    db.batches.toArray(),
+    db.fills.toArray(),
+    db.settings.toArray(),
+    db.notes.toArray(),
+  ]);
+  return JSON.stringify(
+    { format: 'trademind-export', version: 2, exportedAt: new Date().toISOString(), batches, fills, settings, notes },
+    null,
+    2,
+  );
 }
 
 export async function importAll(json: string): Promise<number> {
   const data = JSON.parse(json);
-  if (data?.format !== 'trademind-export' || data.version !== 1) throw new Error('不是 TradeMind 导出文件，或版本不兼容');
-  await db.transaction('rw', db.batches, db.fills, db.settings, async () => {
+  // Version 1 backups predate notes; they still import.
+  if (data?.format !== 'trademind-export' || ![1, 2].includes(data.version)) throw new Error('不是 TradeMind 导出文件，或版本不兼容');
+  await db.transaction('rw', [db.batches, db.fills, db.settings, db.notes], async () => {
     await db.batches.bulkPut(data.batches ?? []);
     await db.fills.bulkPut(data.fills ?? []);
     await db.settings.bulkPut(data.settings ?? []);
+    await db.notes.bulkPut(data.notes ?? []);
   });
   return (data.fills ?? []).length;
 }
 
 export async function clearAll(): Promise<void> {
-  await db.transaction('rw', [db.batches, db.rawRows, db.fills, db.candles, db.settings, db.secrets, db.settlements], async () => {
+  await db.transaction('rw', [db.batches, db.rawRows, db.fills, db.candles, db.settings, db.secrets, db.settlements, db.notes], async () => {
     await Promise.all([
       db.batches.clear(),
       db.rawRows.clear(),
@@ -73,6 +96,7 @@ export async function clearAll(): Promise<void> {
       db.settings.clear(),
       db.secrets.clear(),
       db.settlements.clear(),
+      db.notes.clear(),
     ]);
   });
   await clearAlpacaCredentials();

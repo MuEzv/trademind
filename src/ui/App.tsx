@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { OptionFill } from '../core/types';
-import { db, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from '../db/db';
+import { db, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings, type TradeNote } from '../db/db';
+import { saveNote } from '../db/repo';
 import { buildTrades, isCashSettled, settlementKey, type OptionTrade } from '../engine/pairing';
 import { ensureSettlements, loadSettlements, type SettlementNeed } from '../market/settlement';
 import type { TradeVerdict } from '../engine/verdict';
@@ -23,6 +24,9 @@ interface AppState {
   mergeVerdicts: (m: Map<string, TradeVerdict>) => void;
   openReplay: (date: string, tradeId?: string) => void;
   replayTarget: { date: string; tradeId?: string } | null;
+  /** Trader's notes and tags, by trade id */
+  notes: Map<string, TradeNote>;
+  saveNote: (tradeId: string, note: string, tags: string[]) => Promise<void>;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -37,9 +41,11 @@ export function App() {
   const [replayTarget, setReplayTarget] = useState<AppState['replayTarget']>(null);
   /** Estimated index settlement prices for cash-settled expirations */
   const [settlements, setSettlements] = useState<Record<string, number>>({});
+  const [notes, setNotes] = useState<Map<string, TradeNote>>(new Map());
 
   const reload = useCallback(async () => {
-    const [f, s, st] = await Promise.all([db.fills.toArray(), loadSettings(), loadSettlements()]);
+    const [f, s, st, n] = await Promise.all([db.fills.toArray(), loadSettings(), loadSettlements(), db.notes.toArray()]);
+    setNotes(new Map(n.map((row) => [row.tradeId, row])));
     setFills(f);
     setSettings(s);
     setSettlements(st);
@@ -95,6 +101,16 @@ export function App() {
     loading,
     reload,
     replayTarget,
+    notes,
+    saveNote: async (tradeId, note, tags) => {
+      const row = await saveNote(tradeId, note, tags);
+      setNotes((prev) => {
+        const next = new Map(prev);
+        if (row) next.set(tradeId, row);
+        else next.delete(tradeId);
+        return next;
+      });
+    },
     updateSettings: async (s) => {
       await saveSettings(s);
       const verdictInputsChanged =

@@ -28,10 +28,11 @@ import {
   price,
 } from './format';
 import { ReplayChart } from './ReplayChart';
+import { NoteEditor } from './NoteEditor';
 import { Term } from './Term';
 
 export function ReplayPage() {
-  const { trades, settings, verdicts, mergeVerdicts, replayTarget } = useApp();
+  const { trades, settings, verdicts, mergeVerdicts, replayTarget, notes } = useApp();
 
   const days = useMemo(() => {
     const m = new Map<string, { pnl: number; count: number }>();
@@ -237,6 +238,7 @@ export function ReplayPage() {
                 <span key={`x${i}`}>{l.synthetic ? '到期' : '平'} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
               ))}
             </div>
+            <NoteEditor tradeId={selected.id} />
           </div>
         )}
 
@@ -250,13 +252,13 @@ export function ReplayPage() {
             const isSel = t.id === selectedId;
             const lineColor = v && v.verdict !== 'NO_DATA' ? VERDICT_COLOR[v.verdict] : EXPIRED_COLOR;
             const win = Number(t.pnl ?? 0) > 0;
+            const n = notes.get(t.id);
             return (
+              <div key={t.id} data-trade-id={t.id} className={`trade-card ${isSel ? 'selected' : ''}`}>
               <button
-                key={t.id}
                 type="button"
-                data-trade-id={t.id}
-                className={`trade-card ${isSel ? 'selected' : ''}`}
-                aria-pressed={isSel}
+                className="tc-hit"
+                aria-expanded={isSel}
                 onClick={() => setSelectedId(isSel ? null : t.id)}
               >
                 <div className="tc-row">
@@ -276,6 +278,7 @@ export function ReplayPage() {
                     {v?.quadrant ? QUADRANT_INFO[v.quadrant].label : v ? VERDICT_LABEL[v.verdict] : '—'}
                   </span>
                 </div>
+                {n && !isSel && <NoteSummary tags={n.tags} note={n.note} />}
                 {isSel && (
                   <>
                     <p className="tc-recap">{describeTrade(t, v, settings.spxSpyRatio)}</p>
@@ -291,6 +294,8 @@ export function ReplayPage() {
                   </>
                 )}
               </button>
+              {isSel && <NoteEditor tradeId={t.id} />}
+              </div>
             );
           })}
         </div>
@@ -308,6 +313,7 @@ export function ReplayPage() {
               <th>盈亏</th>
               <th>标的变动</th>
               <th>判定</th>
+              <th>标签</th>
             </tr>
           </thead>
           <tbody>
@@ -340,6 +346,9 @@ export function ReplayPage() {
                       <span className="muted">{v ? VERDICT_LABEL[v.verdict] : '—'}</span>
                     )}
                   </td>
+                  <td className="tags-cell" title={notes.get(t.id)?.note || undefined}>
+                    {notes.get(t.id) ? <NoteSummary tags={notes.get(t.id)!.tags} note={notes.get(t.id)!.note} /> : null}
+                  </td>
                 </tr>
               );
             })}
@@ -348,5 +357,17 @@ export function ReplayPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Compact tags + note line shown on a trade's row or card. */
+function NoteSummary({ tags, note }: { tags: string[]; note: string }) {
+  return (
+    <span className="note-summary small">
+      {tags.map((t) => (
+        <span key={t} className="tag-chip on static">{t}</span>
+      ))}
+      {note && <span className="muted note-text">{note}</span>}
+    </span>
   );
 }

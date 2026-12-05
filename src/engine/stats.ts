@@ -135,3 +135,47 @@ export function summarize(items: EvaluatedTrade[]): Summary {
       .sort((a, b) => a.date.localeCompare(b.date)),
   };
 }
+
+/** Emotion / intent tags a trader can put on a trade (plan §4, P2). */
+export const EMOTION_TAGS = ['计划内', '冲动', '追涨', '报复性交易', '犹豫'] as const;
+export const UNTAGGED = '未标记';
+
+export interface TagRow extends AccuracyBucket {
+  tag: string;
+  wins: number;
+  /** wins / count, null when empty */
+  winRate: number | null;
+}
+
+/**
+ * P&L, win rate and direction accuracy per tag. A trade with several tags counts
+ * under each; trades with none go under 未标记. Tags with no trades are left out.
+ */
+export function summarizeByTag(items: EvaluatedTrade[], tagsOf: (tradeId: string) => string[]): TagRow[] {
+  const rows = new Map<string, TagRow>();
+  const row = (tag: string) => {
+    if (!rows.has(tag)) rows.set(tag, { tag, wins: 0, winRate: null, ...emptyBucket() });
+    return rows.get(tag)!;
+  };
+  for (const e of items) {
+    if (e.trade.pnl === null) continue;
+    const pnl = Number(e.trade.pnl);
+    const tags = tagsOf(e.trade.id);
+    for (const tag of tags.length ? tags : [UNTAGGED]) {
+      const r = row(tag);
+      add(r, e, pnl);
+      if (isWin(e.trade)) r.wins++;
+    }
+  }
+  const order = (t: string) => {
+    const i = (EMOTION_TAGS as readonly string[]).indexOf(t);
+    return t === UNTAGGED ? 1000 : i === -1 ? 500 : i;
+  };
+  return [...rows.values()]
+    .map((r) => {
+      closeBucket(r);
+      r.winRate = r.count ? r.wins / r.count : null;
+      return r;
+    })
+    .sort((a, b) => order(a.tag) - order(b.tag) || a.tag.localeCompare(b.tag));
+}
