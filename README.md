@@ -1,48 +1,54 @@
-# TradeMind · 期权日内复盘
+# TradeMind · Options Day-Trade Replay
 
-把 Webull 导出的期权订单记录，画到标的的分钟 K 线上：每一次看涨 / 看跌在哪里进、在哪里出，一眼看出哪次方向判断错了，哪次方向对了却还是亏了。
+**English** | [简体中文](README.zh-CN.md)
 
-> 当前阶段：**P1 核心功能（自用版）**。只支持 Webull、只做期权、只做日内复盘。数据全部保存在本机浏览器。
+TradeMind plots your Webull options orders on the underlying's minute chart: where each bullish or bearish bet was opened and closed. At a glance you can see which calls on direction were wrong, and which ones were right but still lost money.
 
-## 它回答三个问题
+> Current stage: **P1 core (personal use)**. Webull only, options only, intraday replay only. All data stays in your browser.
 
-1. 我这次看涨 / 看跌，方向对了吗？
-2. 方向对了，为什么还亏？（时机、合约选择、拿不住）
-3. 我整体是看涨更准，还是看跌更准？在哪些标的、哪些时间段最常看错？
+## Three questions it answers
 
-## 功能
+1. Was I right about the direction on this trade?
+2. If I was right, why did I still lose? (timing, contract choice, exiting too early)
+3. Overall, am I better at calling up moves or down moves? On which underlyings and at what times of day am I most often wrong?
 
-### 导入
-- 拖入 Webull 导出的期权订单 CSV，先预览再确认。已用中文界面的导出验证；英文表头做了兼容，但尚未用真实英文导出测试。
-- 只导入真正成交的订单；已撤销、失败、非期权的行会被跳过并计数。
-- 重复导入同一文件、或时间范围重叠的文件，不会重复记录。
-- 可以按导入批次删除。
+## Features
 
-### 日内复盘图
-- 左侧按日期列出所有交易日和当日盈亏；右侧是标的的 1 分钟 / 5 分钟 K 线，可选显示盘前盘后。
-- 图表固定在上方，下方交易列表独立滚动。
-- 图上三类元素颜色互不重叠：
+### Import
+- Drop in the options order CSV exported from Webull, preview it, then confirm. Verified with exports from the Chinese-language app; English column headers are supported but have not yet been tested with a real English export.
+- Only orders that actually filled are imported; cancelled, failed and non-option rows are skipped and counted.
+- Re-importing the same file, or files with overlapping date ranges, never creates duplicates.
+- Each import batch can be deleted.
 
-| 元素 | 含义 | 颜色 |
+### Intraday replay chart
+- The left panel lists every trading day with its P&L; the right panel shows the underlying's 1-minute or 5-minute candles, with optional pre- and post-market hours.
+- The chart stays pinned at the top while the trade list below scrolls independently.
+- The chart uses separate colour channels so nothing clashes:
+
+| Element | Meaning | Colour |
 |---|---|---|
-| K 线 | 标的走势 | 灰色（空心涨、实心跌） |
-| ▲ / ▼ | 开仓：看涨（买 Call、卖 Put）/ 看跌（买 Put、卖 Call） | 亮绿 / 粉红 |
-| ● | 平仓 / 到期作废 | 白色 / 灰色 |
-| 连线 | 方向判定：对 / 错 / 横盘 | 蓝 / 橙 / 紫；实线赚钱，虚线亏钱 |
+| Candles | Underlying price | Grey (hollow = up, filled = down) |
+| ▲ / ▼ | Entry: bullish (buy call, sell put) / bearish (buy put, sell call) | Bright green / pink-red |
+| ● | Exit / expired worthless | White / grey |
+| Line | Direction verdict: right / wrong / flat | Blue / orange / purple; solid = profit, dashed = loss |
 
-- 点一笔交易（图上或列表里）：显示行权价线、每次加仓 / 减仓明细，以及一句话复盘，例如：
+- Click a trade (on the chart or in the list) to see its strike line, every scale-in and scale-out, and a one-sentence recap. The recap is written in Chinese, for example:
 
   > 10:32 你看涨 SPX，买了 2 张 7305 Call，均价 1.35；持有 18 分钟，SPY（近似 SPX）涨了 0.30%，你以 1.80 平仓，赚了 $90.00。方向对 · 赚钱。
+  >
+  > (At 10:32 you were bullish on SPX and bought 2 × 7305 calls at 1.35; you held for 18 minutes while SPY, standing in for SPX, rose 0.30%; you closed at 1.80 for a $90.00 gain. Right direction · profit.)
 
-### 汇总
-- 胜率、平均盈利 / 亏损、看涨准确率 vs 看跌准确率。
-- 四格分类：方向对 / 错 / 横盘 × 赚 / 亏，点进去查看具体交易并跳回复盘图。
-- 按标的、按开仓时间段（开盘 30 分钟、上午、午盘、下午、收盘前 30 分钟）统计。
-- 盈亏日历，点某天直接打开当天复盘图。
+### Summary
+- Win rate, average win and loss, and bullish vs bearish direction accuracy.
+- Four-way classification: direction right / wrong / flat × profit / loss. Click a box to list its trades and jump back to the replay chart.
+- Breakdowns by underlying and by time of entry (first 30 minutes, morning, midday, afternoon, last 30 minutes).
+- A P&L calendar; click a day to open its replay chart.
 
-## 快速开始
+> The app interface is currently in Chinese only.
 
-需要 Node.js 20 或以上。
+## Quick start
+
+Requires Node.js 20 or later.
 
 ```bash
 git clone https://github.com/MuEzv/trademind.git
@@ -51,85 +57,85 @@ npm install
 npm run dev
 ```
 
-打开 <http://localhost:5180>。
+Open <http://localhost:5180>.
 
-1. **导入**：在“导入”页拖入 Webull CSV。
-2. **填写行情 key**：在“设置 → 行情 API key”填入 Alpaca 的 Key ID 和 Secret Key，点“验证并保存”。
-3. **复盘**：回到“日内复盘”选一天；或在“汇总”页点“拉取行情并判定”，一次算完所有交易日。
+1. **Import**: drop your Webull CSV on the 导入 (Import) page.
+2. **Add a market-data key**: on 设置 → 行情 API key (Settings → Market data API key), enter your Alpaca Key ID and Secret Key and click 验证并保存 (Verify and save).
+3. **Replay**: open 日内复盘 (Intraday replay) and pick a day, or click 拉取行情并判定 (Fetch data and judge) on the 汇总 (Summary) page to judge every trading day at once.
 
-### 从 Webull 导出 CSV
+### Exporting from Webull
 
-在 Webull App 的历史订单页选择导出期权订单。导出文件是 UTF-8 编码；用 Excel 直接双击打开会显示乱码，但不影响导入。想在 Excel 里看，请用“数据 → 从文本/CSV”，文件原始格式选 `65001: Unicode (UTF-8)`。
+Export your options orders from the order-history page in the Webull app. The file is UTF-8 encoded. Excel on a Chinese-language Windows system may show garbled characters when you double-click it, but importing still works. To view it in Excel, use Data → From Text/CSV and choose `65001: Unicode (UTF-8)` as the file origin.
 
-### 申请 Alpaca 行情 key（免费）
+### Getting a free Alpaca market-data key
 
-1. 在 [alpaca.markets](https://alpaca.markets) 用邮箱注册，只需要模拟交易（Paper Trading）账户，不用入金。
-2. 进入 Paper 账户控制台，在 API Keys 点 Generate New Keys。
-3. 把 Key ID 和 Secret Key 填到“设置”页。
+1. Sign up at [alpaca.markets](https://alpaca.markets). A Paper Trading account is enough; no funding needed.
+2. In the Paper account dashboard, open API Keys and click Generate New Keys.
+3. Paste the Key ID and Secret Key into the Settings page.
 
-免费档提供全市场（SIP）历史分钟 K 线，唯一限制是不能查询最近 15 分钟的数据，收盘后复盘不受影响。
+The free plan includes full-market (SIP) historical minute bars. Its only limit is that the most recent 15 minutes can't be queried, which doesn't matter for after-the-close review.
 
-也可以不在网页里填写，改为把 `.env.example` 复制为 `.env.local` 填入 key，开发服务器会在网页未提供 key 时使用它。
+Alternatively, copy `.env.example` to `.env.local` and put the keys there. The dev server uses them whenever the page doesn't send a key of its own.
 
-## 计算规则
+## How it calculates
 
-- **订单级数据**：Webull 导出的是订单记录，部分成交已合并为一行，以“成交均价”和“成交时间”为准。导出不含手续费，可在设置里按每张合约估算。
-- **交易配对**：同一合约，仓位从 0 变为非 0 开始一笔交易，回到 0 结束；中途加仓、减仓都属于同一笔。先卖后买视为卖出开仓（空头）。
-- **盈亏**：多头 =（平仓金额 − 开仓金额）× 100 − 手续费；空头相反。全部用十进制计算（decimal.js）。
-- **到期作废**：到期日 16:00（美东）仍未平的仓位按 0 价结算，标记“到期作废（推断）”。
-- **方向判定**：比较开仓和平仓所在分钟 K 线的收盘价。往判断方向移动超过阈值（默认 0.1%）为“方向对”，反向超过阈值为“方向错”，其余为“横盘”；准确率不计横盘。另外记录平仓后 30 分钟的走势，用来提示“平早了”或“跑得及时”。
-- **SPX 用 SPY 近似**：SPXW / SPX 的标的是指数，免费行情没有指数 K 线，因此用 SPY 画图和判定方向（两者几乎同步）；行权价线按 SPX ÷ SPY ≈ 10 换算（可在设置里调整）。NDX、RUT 分别用 QQQ、IWM 近似。
+- **Order-level data**: Webull exports orders, with partial fills already merged into one row, so the average fill price and fill time are used. Fees aren't included in the export; you can estimate them per contract in Settings.
+- **Trade pairing**: for each contract, a trade starts when the position leaves zero and ends when it returns to zero; scaling in and out stays within the same trade. Selling before buying is treated as a short (sell-to-open).
+- **P&L**: long = (closing value − opening value) × 100 − fees; short is the reverse. All maths uses decimal arithmetic (decimal.js).
+- **Expiry**: positions still open at 16:00 ET on the expiration date are settled at 0 and flagged "expired (inferred)".
+- **Direction verdict**: compares the closing prices of the 1-minute bars at entry and exit. A move in the expected direction beyond the threshold (default 0.1%) is "right", beyond it the other way is "wrong", anything smaller is "flat"; accuracy excludes flat trades. The move in the 30 minutes after exit is also recorded, to hint at "closed too early" or "got out in time".
+- **SPY as a stand-in for SPX**: SPXW / SPX options settle on an index, and free feeds have no index candles, so SPY (which tracks SPX almost exactly) is used for the chart and the verdict. Strike lines are converted with SPX ÷ SPY ≈ 10 (adjustable in Settings). NDX and RUT use QQQ and IWM the same way.
 
-这些结果是基于成交记录的复盘统计，可能与券商报表或税务成本不同。
+These are review statistics derived from your fills. They may differ from your broker's statements or tax cost basis.
 
-## 数据与隐私
+## Data and privacy
 
-- 交易记录、行情缓存、设置都保存在本机浏览器的 IndexedDB 中，不上传到任何服务器。
-- 向 Alpaca 请求行情时只发送标的代码和日期。请求经本地开发服务器转发，以避开浏览器跨域限制。
-- Alpaca key 保存在浏览器本地的独立数据表里，**不会写进导出的备份文件**。
-- 清理浏览器数据会丢失记录，建议在“设置 → 数据”定期导出 JSON 备份。
-- 仓库通过 `.gitignore` 排除了所有真实 CSV 和 `.env.local`；只提交了合成的测试样例。
+- Trades, cached market data and settings are stored in your browser's IndexedDB and never uploaded to any server.
+- Market-data requests to Alpaca contain only the ticker and the date, and are relayed by the local dev server to avoid browser CORS restrictions.
+- Alpaca keys are stored locally in a separate table and are **never included in exported backups**.
+- Clearing browser data deletes your records; export a JSON backup regularly from 设置 → 数据 (Settings → Data).
+- `.gitignore` excludes every real CSV and `.env.local`; only a synthetic sample file is committed.
 
-## 项目结构
+## Project structure
 
 ```text
 src/
-├── core/        公共类型、美东时区处理
-├── parsers/     Webull CSV 解析、OCC 期权代码解析
-├── engine/      交易配对（FIFO）、盈亏、到期处理、方向判定、汇总统计（纯函数）
-├── market/      Alpaca 分钟 K 线、本地缓存、SPY 近似、批量判定
-├── db/          IndexedDB（Dexie）表结构与读写
-└── ui/          导入、日内复盘、汇总、设置页面
+├── core/        shared types, US Eastern time handling
+├── parsers/     Webull CSV parser, OCC option-symbol parser
+├── engine/      trade pairing (FIFO), P&L, expiry, direction verdict, summary stats (pure functions)
+├── market/      Alpaca minute bars, local cache, SPY proxy, batch evaluation
+├── db/          IndexedDB (Dexie) schema and access
+└── ui/          Import, Intraday replay, Summary and Settings pages
 tests/
-├── fixtures/    合成的 Webull 样例 CSV（private/ 下放真实导出，不进 git）
+├── fixtures/    synthetic Webull sample CSV (put real exports in private/, which git ignores)
 ├── parser.test.ts
 └── engine.test.ts
 ```
 
-## 开发命令
+## Scripts
 
-| 命令 | 作用 |
+| Command | What it does |
 |---|---|
-| `npm run dev` | 启动开发服务器（端口 5180，含 Alpaca 代理） |
-| `npm test` | 运行单元测试 |
-| `npm run typecheck` | TypeScript 类型检查 |
-| `npm run build` | 生产构建 |
+| `npm run dev` | Start the dev server on port 5180, including the Alpaca proxy |
+| `npm test` | Run unit tests |
+| `npm run typecheck` | TypeScript type check |
+| `npm run build` | Production build |
 
-把自己的 Webull 导出放在 `tests/fixtures/private/webull_options.csv`，`npm test` 会额外用真实数据跑一遍解析和配对检查。
+If you place your own Webull export at `tests/fixtures/private/webull_options.csv`, `npm test` also runs parsing and pairing checks against your real data.
 
-## 技术栈
+## Tech stack
 
-Vite · React · TypeScript · [Lightweight Charts™](https://www.tradingview.com/lightweight-charts/)（TradingView）· Dexie（IndexedDB）· Papa Parse · decimal.js · Vitest
+Vite · React · TypeScript · [Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (TradingView) · Dexie (IndexedDB) · Papa Parse · decimal.js · Vitest
 
-## 路线图
+## Roadmap
 
-- **P2 完善（自用打磨）**：交易笔记与情绪标签、PDT 计数提醒、行权 / 被指派识别、VWAP / 均线辅助线、快捷键。
-- **P3 上线**：静态部署、PWA、行情请求代理、使用教程。
-- **P4 收费 / 账号**：免费核心功能 + Pro 一次性买断。
-- **P5 扩展**：moomoo、股票交易、多腿组合、AI 复盘等。
+- **P2 Polish (personal use)**: trade notes and emotion tags, PDT day-trade counter, exercise / assignment detection, VWAP and moving-average overlays, keyboard shortcuts.
+- **P3 Launch**: static hosting, PWA, a hosted market-data proxy, user guides.
+- **P4 Pricing / accounts**: free core features plus a one-time Pro purchase.
+- **P5 Expansion**: moomoo, stock trades, multi-leg strategies, AI review and more.
 
-## 免责声明
+## Disclaimer
 
-本工具仅用于个人交易记录与复盘，不构成任何投资建议。计算结果可能与券商数据存在差异，请以券商官方记录为准。
+This tool is for personal trade journaling and review only and is not investment advice. Results may differ from your broker's records; your broker's official statements take precedence.
 
-图表由 TradingView Lightweight Charts™ 提供。
+Charts by TradingView Lightweight Charts™.
