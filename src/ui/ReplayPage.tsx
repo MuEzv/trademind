@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { nyClock, nyDate } from '../core/time';
 import type { OptionTrade } from '../engine/pairing';
 import { judgeTrade, type TradeVerdict } from '../engine/verdict';
@@ -108,6 +108,14 @@ export function ReplayPage() {
   }, [symbol, date, shownTrades, settings.thresholdPct, settings.afterExitMinutes]);
 
   const onSelect = useCallback((id: string) => setSelectedId(id), []);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // When a trade is picked on the chart, bring its row into view in the list.
+  useEffect(() => {
+    if (!selectedId) return;
+    const row = listRef.current?.querySelector(`[data-trade-id="${CSS.escape(selectedId)}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId]);
   const selected = shownTrades.find((t) => t.id === selectedId) ?? null;
   const cs = symbol ? chartSymbolFor(shownTrades[0]?.contract.underlying ?? symbol, settings.spxSpyRatio) : null;
 
@@ -127,6 +135,8 @@ export function ReplayPage() {
       </aside>
 
       <section className="replay-main">
+        {/* Pinned: toolbar, legend and chart stay visible while the list below scrolls */}
+        <div className="replay-top">
         <div className="toolbar">
           <div className="tabs">
             {symbols.map(([s, list]) => (
@@ -184,7 +194,9 @@ export function ReplayPage() {
             strikeRatio={cs?.ratio ?? 1}
           />
         )}
+        </div>
 
+        <div className="replay-bottom" ref={listRef}>
         {selected && (
           <div className="detail card">
             <div className="detail-head">
@@ -231,7 +243,12 @@ export function ReplayPage() {
             {shownTrades.map((t) => {
               const v = verdicts.get(t.id);
               return (
-                <tr key={t.id} className={t.id === selectedId ? 'selected' : ''} onClick={() => setSelectedId(t.id)}>
+                <tr
+                  key={t.id}
+                  data-trade-id={t.id}
+                  className={t.id === selectedId ? 'selected' : ''}
+                  onClick={() => setSelectedId(t.id)}
+                >
                   <td>{nyClock(t.openedAt)}</td>
                   <td style={{ color: t.bias === 'BULLISH' ? BULL : BEAR }}>{t.bias === 'BULLISH' ? '▲ 看涨' : '▼ 看跌'}</td>
                   <td>{actionLabel(t)}</td>
@@ -257,6 +274,7 @@ export function ReplayPage() {
             })}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );
