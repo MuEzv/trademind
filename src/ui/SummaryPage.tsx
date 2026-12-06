@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { nyDate } from '../core/time';
 import type { Quadrant } from '../engine/verdict';
-import { summarize, summarizeByTag, type AccuracyBucket } from '../engine/stats';
+import type { OptionTrade } from '../engine/pairing';
+import { summarize, summarizeByTag, type AccuracyBucket, type DayRow } from '../engine/stats';
 import { evaluateAll } from '../market/evaluate';
 import { useApp } from './App';
 import { Stat } from './ImportPage';
@@ -14,7 +15,10 @@ import { UNTAGGED } from '../engine/stats';
 type Range = 'all' | '7' | '30' | string; // string = YYYY-MM
 
 export function SummaryPage() {
-  const { trades, verdicts, mergeVerdicts, settings, openReplay, notes } = useApp();
+  const { trades, verdicts, mergeVerdicts, settings, updateSettings, openReplay, notes } = useApp();
+  const dayBy = settings.dayBy;
+  // The time a trade counts at for ranges and months: when it opened, or when it was last closed.
+  const when = useCallback((t: OptionTrade) => (dayBy === 'close' ? (t.closedAt ?? t.openedAt) : t.openedAt), [dayBy]);
   const tx = useT();
   const m = tx.summary;
   const [range, setRange] = useState<Range>('all');
@@ -24,21 +28,21 @@ export function SummaryPage() {
   const stopRef = useRef(false);
 
   const months = useMemo(
-    () => [...new Set(trades.map((t) => nyDate(t.openedAt).slice(0, 7)))].sort().reverse(),
-    [trades],
+    () => [...new Set(trades.map((t) => nyDate(when(t)).slice(0, 7)))].sort().reverse(),
+    [trades, when],
   );
 
   const inRange = useMemo(() => {
     if (range === 'all') return trades;
     if (range === '7' || range === '30') {
       const cutoff = Date.now() - Number(range) * 86_400_000;
-      return trades.filter((t) => t.openedAt >= cutoff);
+      return trades.filter((t) => when(t) >= cutoff);
     }
-    return trades.filter((t) => nyDate(t.openedAt).startsWith(range));
-  }, [trades, range]);
+    return trades.filter((t) => nyDate(when(t)).startsWith(range));
+  }, [trades, range, when]);
 
   const evaluated = useMemo(() => inRange.map((trade) => ({ trade, verdict: verdicts.get(trade.id) ?? null })), [inRange, verdicts]);
-  const s = useMemo(() => summarize(evaluated), [evaluated]);
+  const s = useMemo(() => summarize(evaluated, dayBy), [evaluated, dayBy]);
   const byTag = useMemo(() => summarizeByTag(evaluated, (id) => notes.get(id)?.tags ?? []), [evaluated, notes]);
   const anyTagged = byTag.some((r) => r.tag !== UNTAGGED);
   const judgedCount = evaluated.filter((e) => e.trade.pnl !== null && e.verdict).length;
@@ -64,17 +68,33 @@ export function SummaryPage() {
     <div className="page">
       <div className="page-head">
         <h1>{m.title}</h1>
-        <select value={range} onChange={(e) => setRange(e.target.value)}>
-          <option value="all">{m.rangeAll}</option>
-          <option value="7">{m.range7}</option>
-          <option value="30">{m.range30}</option>
-          {months.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
+        <div className="head-controls">
+          <div className="seg-switch" role="group" aria-label={m.dayBy} title={dayBy === 'close' ? m.dayByCloseNote : m.dayByOpenNote}>
+            {(['open', 'close'] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={dayBy === d ? 'active' : ''}
+                aria-pressed={dayBy === d}
+                onClick={() => updateSettings({ ...settings, dayBy: d })}
+              >
+                {d === 'open' ? m.dayByOpen : m.dayByClose}
+              </button>
+            ))}
+          </div>
+          <select value={range} onChange={(e) => setRange(e.target.value)}>
+            <option value="all">{m.rangeAll}</option>
+            <option value="7">{m.range7}</option>
+            <option value="30">{m.range30}</option>
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
+      <p className="muted small day-by-note">{dayBy === 'close' ? m.dayByCloseNote : m.dayByOpenNote}</p>
 
       {missing > 0 && (
         <div className="card notice">
@@ -256,7 +276,7 @@ function AccuracyTable({ rows }: { rows: ({ key: string } & AccuracyBucket)[] })
   );
 }
 
-function Calendar({ days, onPick }: { days: { date: string; pnl: number; count: number }[]; onPick: (d: string) => void }) {
+function Calendar({ days, onPick }: { days: DayRow[]; onPick: (d: string) => void }) {
   const ms = useT().summary;
   const byDate = new Map(days.map((d) => [d.date, d]));
   const months = [...new Set(days.map((d) => d.date.slice(0, 7)))].sort().reverse();
@@ -287,7 +307,7 @@ function Calendar({ days, onPick }: { days: { date: string; pnl: number; count: 
                     className={`cal-day ${info ? 'has' : ''}`}
                     style={{ background: bg }}
                     disabled={!info}
-                    onClick={() => onPick(date)}
+                    onClick={() => info && onPick(info.replayDate)}
                     title={info ? ms.dayTitle(date, money(info.pnl), info.count) : date}
                   >
                     <span>{d}</span>

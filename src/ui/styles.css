@@ -151,6 +151,11 @@ main { min-height: calc(100vh - 100px); }
 .lang-row h2 { margin: 0; }
 .lang-row .lang-switch { margin-left: 0; }
 .lang-switch button.active { background: var(--line); color: var(--text); }
+.seg-switch { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+.seg-switch button { white-space: nowrap; border: 0; background: none; padding: 3px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; min-height: 0; }
+.seg-switch button.active { background: var(--line); color: var(--text); }
+.head-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.day-by-note { margin: -4px 0 12px; }
 
 /* ---------- Notes & emotion tags ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -195,7 +200,7 @@ main { min-height: calc(100vh - 100px); }
   .topbar nav.tabbar button.active { background: none; color: var(--accent); }
   .tab-icon { display: block; }
   .topbar { justify-content: space-between; }
-  .lang-switch button { min-height: 32px; padding: 0 12px; }
+  .lang-switch button, .seg-switch button { min-height: 32px; padding: 0 12px; }
   .brand span { display: none; } /* tab bar already names the page */
   .tab-label { display: none; }
   .tab-label-short { display: inline; }

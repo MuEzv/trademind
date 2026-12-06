@@ -32,7 +32,19 @@ export interface Summary {
   quadrants: Record<Quadrant, { count: number; pnl: number }>;
   byUnderlying: ({ underlying: string } & AccuracyBucket)[];
   byTimeBucket: ({ bucket: TimeBucket } & AccuracyBucket)[];
-  byDay: { date: string; pnl: number; count: number }[];
+  byDay: DayRow[];
+}
+
+/** Which day a trade's P&L counts on: the day it opened, or the day(s) it closed (Webull's way). */
+export type DayBy = 'open' | 'close';
+
+export interface DayRow {
+  date: string;
+  pnl: number;
+  /** Trades opened (by open date) or closed (by close date) that day */
+  count: number;
+  /** Day to open in the replay: the open date of the earliest-opened trade in the row */
+  replayDate: string;
 }
 
 export const TIME_BUCKETS = ['开盘30分钟', '上午', '午盘', '下午', '收盘前30分钟', '盘前盘后'] as const;
@@ -70,8 +82,55 @@ function closeBucket(b: AccuracyBucket) {
   b.pnl = Math.round(b.pnl * 100) / 100;
 }
 
-/** Summarise closed / expired trades. Open trades are ignored. */
-export function summarize(items: EvaluatedTrade[]): Summary {
+/**
+ * Realized P&L of each closing fill, using average cost: a partial close realizes
+ * its share of the position's cost so far. Fees are spread over the closing fills
+ * by quantity. The amounts add up exactly to the trade's P&L. Empty while open.
+ */
+export function realizedByExit(t: OptionTrade): { time: number; pnl: Decimal }[] {
+  if (t.pnl === null) return [];
+  const sign = t.direction === 'LONG' ? 1 : -1;
+  const legs = [
+    ...t.entries.map((l) => ({ ...l, entry: true })),
+    ...t.exits.map((l) => ({ ...l, entry: false })),
+  ].sort((a, b) => a.time - b.time || Number(b.entry) - Number(a.entry));
+
+  let qty = 0;
+  let cost = new Decimal(0);
+  const out: { time: number; pnl: Decimal; quantity: number }[] = [];
+  for (const l of legs) {
+    const px = new Decimal(l.price);
+    if (l.entry) {
+      qty += l.quantity;
+      cost = cost.plus(px.times(l.quantity));
+      continue;
+    }
+    const basis = qty ? cost.times(l.quantity).div(qty) : new Decimal(0);
+    out.push({ time: l.time, quantity: l.quantity, pnl: px.times(l.quantity).minus(basis).times(sign * t.contract.multiplier) });
+    cost = cost.minus(basis);
+    qty -= l.quantity;
+  }
+
+  const fees = new Decimal(t.fees);
+  const exitQty = out.reduce((n, l) => n + l.quantity, 0);
+  let assigned = new Decimal(0);
+  return out.map((l, i) => {
+    // The last fill takes the remainder, so rounding never changes the trade total.
+    const pnl =
+      i === out.length - 1
+        ? new Decimal(t.pnl!).minus(assigned)
+        : l.pnl.minus(fees.times(l.quantity).div(exitQty)).toDecimalPlaces(2);
+    assigned = assigned.plus(pnl);
+    return { time: l.time, pnl };
+  });
+}
+
+/**
+ * Summarise closed / expired trades. Open trades are ignored. `dayBy` only
+ * changes the daily rows: by close date, each closing fill's realized P&L goes
+ * on the day it closed, which is how the Webull app reports daily P&L.
+ */
+export function summarize(items: EvaluatedTrade[], dayBy: DayBy = 'open'): Summary {
   const closed = items.filter((e) => e.trade.pnl !== null);
   let total = new Decimal(0);
   let winSum = new Decimal(0);
@@ -81,7 +140,14 @@ export function summarize(items: EvaluatedTrade[]): Summary {
   const quadrants = Object.fromEntries(QUADRANTS.map((q) => [q, { count: 0, pnl: 0 }])) as Summary['quadrants'];
   const byUnderlying = new Map<string, AccuracyBucket>();
   const byTime = new Map<TimeBucket, AccuracyBucket>(TIME_BUCKETS.map((b) => [b, emptyBucket()]));
-  const byDay = new Map<string, { pnl: Decimal; count: number }>();
+  const byDay = new Map<string, { pnl: Decimal; count: number; firstOpen: number }>();
+  const addDay = (day: string, pnl: Decimal, t: OptionTrade, newTrade: boolean) => {
+    const d = byDay.get(day) ?? { pnl: new Decimal(0), count: 0, firstOpen: t.openedAt };
+    d.pnl = d.pnl.plus(pnl);
+    if (newTrade) d.count++;
+    d.firstOpen = Math.min(d.firstOpen, t.openedAt);
+    byDay.set(day, d);
+  };
 
   for (const e of closed) {
     const pnlDec = new Decimal(e.trade.pnl!);
@@ -103,11 +169,16 @@ export function summarize(items: EvaluatedTrade[]): Summary {
     if (!byUnderlying.has(u)) byUnderlying.set(u, emptyBucket());
     add(byUnderlying.get(u)!, e, pnl);
     add(byTime.get(timeBucket(e.trade.openedAt))!, e, pnl);
-    const day = nyDate(e.trade.openedAt);
-    const d = byDay.get(day) ?? { pnl: new Decimal(0), count: 0 };
-    d.pnl = d.pnl.plus(pnlDec);
-    d.count++;
-    byDay.set(day, d);
+    if (dayBy === 'open') {
+      addDay(nyDate(e.trade.openedAt), pnlDec, e.trade, true);
+    } else {
+      const seen = new Set<string>();
+      for (const leg of realizedByExit(e.trade)) {
+        const day = nyDate(leg.time);
+        addDay(day, leg.pnl, e.trade, !seen.has(day));
+        seen.add(day);
+      }
+    }
   }
 
   const losses = closed.length - wins;
@@ -131,7 +202,7 @@ export function summarize(items: EvaluatedTrade[]): Summary {
       .sort((a, b) => b.count - a.count),
     byTimeBucket: TIME_BUCKETS.map((bucket) => ({ bucket, ...byTime.get(bucket)! })),
     byDay: [...byDay.entries()]
-      .map(([date, d]) => ({ date, pnl: d.pnl.toNumber(), count: d.count }))
+      .map(([date, d]) => ({ date, pnl: d.pnl.toNumber(), count: d.count, replayDate: nyDate(d.firstOpen) }))
       .sort((a, b) => a.date.localeCompare(b.date)),
   };
 }

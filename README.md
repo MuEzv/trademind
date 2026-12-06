@@ -42,7 +42,7 @@ TradeMind plots your Webull options orders on the underlying's minute chart: whe
 - Win rate, average win and loss, and bullish vs bearish direction accuracy.
 - Four-way classification: direction right / wrong / flat × profit / loss. Click a box to list its trades and jump back to the replay chart.
 - Breakdowns by underlying and by time of entry (first 30 minutes, morning, midday, afternoon, last 30 minutes).
-- A P&L calendar; click a day to open its replay chart.
+- A P&L calendar; click a day to open its replay chart. Daily P&L can count by **open date** (default) or by **close date**, which matches the Webull app day by day: each close counts on the day it happened, and a position closed in parts over several days is split at average cost.
 
 > The interface is available in English and Chinese. It follows your browser's language at first; switch with the 中文 / EN button in the header or under Settings. The choice is saved on that device.
 

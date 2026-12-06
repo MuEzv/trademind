@@ -220,7 +220,7 @@ describe('summarize', () => {
     expect(s.bias.BEARISH.accuracy).toBe(0);
     expect(s.quadrants.RIGHT_WIN.count).toBe(1);
     expect(s.quadrants.WRONG_LOSS.pnl).toBe(-100);
-    expect(s.byDay).toEqual([{ date: '2026-12-04', pnl: -50, count: 2 }]);
+    expect(s.byDay).toEqual([{ date: '2026-12-04', pnl: -50, count: 2, replayDate: '2026-12-04' }]);
     expect(timeBucket(trades[0].openedAt)).toBe('开盘30分钟');
     expect(timeBucket(trades[1].openedAt)).toBe('午盘');
   });

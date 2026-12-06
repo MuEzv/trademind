@@ -65,6 +65,8 @@ export interface Settings {
   /** Replay chart overlays (reference only) */
   showVwap: boolean;
   showEma: boolean;
+  /** Summary page: count daily P&L by open date, or by close date like the Webull app */
+  dayBy: 'open' | 'close';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -76,6 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   spxSpyRatio: 10,
   showVwap: false,
   showEma: false,
+  dayBy: 'open',
 };
 
 class TradeMindDb extends Dexie {

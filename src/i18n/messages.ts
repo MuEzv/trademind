@@ -241,6 +241,11 @@ const zh = {
     calendar: '盈亏日历',
     weekdays: ['日', '一', '二', '三', '四', '五', '六'],
     dayTitle: (date: string, pnl: string, n: number) => `${date}：${pnl}，${n} 笔`,
+    dayBy: '每日盈亏按',
+    dayByOpen: '开仓日',
+    dayByClose: '平仓日',
+    dayByOpenNote: '按开仓日：隔夜持仓的盈亏算在开仓那天。',
+    dayByCloseNote: '按平仓日（和 Webull App 一样）：每次平仓的盈亏算在平仓那天，分批平仓按平均成本拆开。',
   },
   settings: {
     title: '设置',
@@ -541,6 +546,11 @@ const en: Messages = {
     calendar: 'P&L calendar',
     weekdays: ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'],
     dayTitle: (date, pnl, n) => `${date}: ${pnl}, ${n} ${n === 1 ? 'trade' : 'trades'}`,
+    dayBy: 'Count each day by',
+    dayByOpen: 'Open date',
+    dayByClose: 'Close date',
+    dayByOpenNote: 'By open date: a position held overnight counts on the day it was opened.',
+    dayByCloseNote: 'By close date (as in the Webull app): each close counts on the day it happened; partial closes are split at average cost.',
   },
   settings: {
     title: 'Settings',
