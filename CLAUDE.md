@@ -50,15 +50,17 @@ Every agent (planner, coder, tester, reviewer, debugger, documenter) reads this 
 - Never put real trade rows in docs; aggregate numbers only.
 
 ```text
-src/core/      types.ts (OptionContract, OptionFill), time.ts (America/New_York helpers)
+src/core/      types.ts (OptionContract, OptionFill), time.ts (America/New_York helpers),
+               account.ts (fill ids, account filter helpers)
 src/parsers/   webull.ts (CSV → OptionFill), occ.ts (OCC symbol parsing)
 src/engine/    pure functions, no UI/DB imports: pairing.ts (fills → trades, expiry,
                cash settlement), verdict.ts (direction right/wrong), stats.ts (summary)
 src/market/    Alpaca access via the /alpaca proxy: alpaca.ts, candles.ts (bar cache),
-               settlement.ts (index settlement estimate), evaluate.ts, indicators.ts, proxy.ts
+               settlement.ts (index settlement estimate), spxRatio.ts (day's SPX/SPY ratio),
+               optionBars.ts, evaluate.ts, indicators.ts, proxy.ts
 src/db/        db.ts (Dexie schema, versioned), repo.ts (import / backup / clear)
 src/i18n/      messages.ts holds every UI string in both zh and en
-src/ui/        React pages: Import, Replay (+ReplayChart), Summary, Settings
+src/ui/        React pages: Import, Replay (+ReplayChart), Summary, Settings, AccountPicker
 tests/         Vitest; real-data tests run only when tests/fixtures/private/ exists
 ```
 
@@ -82,8 +84,12 @@ tests/         Vitest; real-data tests run only when tests/fixtures/private/ exi
 
 - Webull CSV is order-level (`已成交` / `成交均价`), no fees, no open/close flag, no account
   column. Only rows with filled quantity > 0 are imported.
-- Fill id = `symbol|side|qty|price|time#occurrence` (dedupe on re-import).
-- A trade = position leaves zero → returns to zero, per contract; a flipping fill is split.
+- Every fill and batch has an `accountId` (Webull exports carry none; the user picks it on import).
+  Fill id = `fingerprint#occurrence` for the default account and `<accountId>~fingerprint#occurrence`
+  for others, where fingerprint = `symbol|side|qty|price|time`. Build ids only with
+  `fillId()` in `core/account.ts` (ADR-0009). Dedupe on re-import is per account.
+- A trade = position leaves zero → returns to zero, per account + contract; a flipping fill is split.
+- The account filter (`Settings.accountFilter`) is display-only; settlements and verdicts run on all trades.
 - Held to expiration: index options cash-settle at intrinsic value from an **estimated**
   settlement; equity options are detected as exercise / assignment; otherwise worthless.
   Estimates are always labelled as estimates in the UI.

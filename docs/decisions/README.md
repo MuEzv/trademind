@@ -12,6 +12,6 @@
 | [0006](0006-pause-volume-profile.md) | 暂停"0DTE 成交量分布"功能 | 2026-12-04 | 已采纳 |
 | [0007](0007-expiry-cash-settlement-estimate.md) | 指数期权到期按估算结算价现金结算 | 2026-12-04 | 已采纳 |
 | [0008](0008-webull-auto-sync-deferred.md) | Webull 自动同步：写进计划，暂不开发 | 2026-12-05 | 已采纳 |
-| [0009](0009-multi-account-data-model.md) | 多账户：账户维度与成交 id 方案 | 2026-12-05 | 提议中 |
+| [0009](0009-multi-account-data-model.md) | 多账户：账户维度与成交 id 方案 | 2026-12-05 | 已采纳 |
 
 新决定复制 [TEMPLATE.md](TEMPLATE.md)，编号顺延，并在上表加一行。
