@@ -4,7 +4,8 @@ import type { OptionTrade } from '../engine/pairing';
 import { judgeTrade, type TradeVerdict } from '../engine/verdict';
 import { priceAtFromBars, type Bar } from '../market/bars';
 import { getMinuteBars } from '../market/candles';
-import { chartSymbolFor } from '../market/proxy';
+import { chartSymbolFor, groupByChartTab, scaleBars } from '../market/proxy';
+import { getSpxSpyRatio } from '../market/spxRatio';
 import { useApp } from './App';
 import {
   BEAR,
@@ -62,8 +63,12 @@ export function ReplayPage() {
     window.matchMedia('(max-width: 720px)').matches ? 5 : settings.defaultInterval,
   );
   const [extended, setExtended] = useState(settings.showExtendedHours);
-  const [symbol, setSymbol] = useState<string | null>(null);
+  /** Chart tab: the underlying (SPX and SPY options get separate tabs) */
+  const [tab, setTab] = useState<string | null>(null);
+  /** Bars as drawn: proxy candles already scaled to the underlying's points */
   const [bars, setBars] = useState<Bar[] | null>(null);
+  /** pending: SPX is drawn with the fallback while the day's ratio is still being estimated */
+  const [scale, setScale] = useState<{ ratio: number; estimated: boolean; pending?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -79,48 +84,55 @@ export function ReplayPage() {
 
   const dayTrades = useMemo(() => trades.filter((t) => date && nyDate(t.openedAt) === date), [trades, date]);
 
-  const symbols = useMemo(() => {
-    const m = new Map<string, OptionTrade[]>();
-    for (const t of dayTrades) {
-      const s = chartSymbolFor(t.contract.underlying, settings.spxSpyRatio).symbol;
-      m.set(s, [...(m.get(s) ?? []), t]);
-    }
-    return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
-  }, [dayTrades, settings.spxSpyRatio]);
+  const tabs = useMemo(() => groupByChartTab<OptionTrade>(dayTrades), [dayTrades]);
 
   useEffect(() => {
     const sel = dayTrades.find((t) => t.id === selectedId);
-    const preferred = sel ? chartSymbolFor(sel.contract.underlying, settings.spxSpyRatio).symbol : null;
-    setSymbol((cur) => preferred ?? (symbols.some(([s]) => s === cur) ? cur : symbols[0]?.[0] ?? null));
-  }, [symbols, dayTrades, selectedId, settings.spxSpyRatio]);
+    const preferred = sel ? sel.contract.underlying : null;
+    setTab((cur) => preferred ?? (tabs.some(([s]) => s === cur) ? cur : tabs[0]?.[0] ?? null));
+  }, [tabs, dayTrades, selectedId]);
 
-  const shownTrades = useMemo(() => symbols.find(([s]) => s === symbol)?.[1] ?? [], [symbols, symbol]);
+  const shownTrades = useMemo(() => tabs.find(([s]) => s === tab)?.[1] ?? [], [tabs, tab]);
 
   useEffect(() => {
-    if (!symbol || !date) return;
+    if (!tab || !date) return;
     let cancelled = false;
     setBars(null);
+    setScale(null);
     setError(null);
-    getMinuteBars(symbol, date)
-      .then((b) => {
-        if (cancelled) return;
-        setBars(b);
-        const m = new Map<string, TradeVerdict>();
-        for (const t of shownTrades) {
-          m.set(t.id, judgeTrade(t, (time) => priceAtFromBars(b, time), {
-            thresholdPct: settings.thresholdPct,
-            afterExitMinutes: settings.afterExitMinutes,
-          }));
-        }
-        mergeVerdicts(m);
-      })
-      .catch((e: Error) => !cancelled && setError(e.message));
+    const cs = chartSymbolFor(tab, settings.spxSpyRatio);
+    (async () => {
+      const raw = await getMinuteBars(cs.symbol, date);
+      if (cancelled) return;
+      // Verdicts only use % moves, so they come from the unscaled proxy bars, as in evaluate.ts.
+      const m = new Map<string, TradeVerdict>();
+      for (const t of shownTrades) {
+        m.set(t.id, judgeTrade(t, (time) => priceAtFromBars(raw, time), {
+          thresholdPct: settings.thresholdPct,
+          afterExitMinutes: settings.afterExitMinutes,
+        }));
+      }
+      mergeVerdicts(m);
+      // Draw at once with the fixed / fallback ratio. Only SPX then gets a daily estimate,
+      // which can take a few requests, so it replaces the fallback when it arrives.
+      setScale({ ratio: cs.ratio, estimated: false, pending: tab === 'SPX' });
+      setBars(scaleBars(raw, cs.ratio));
+      if (tab !== 'SPX') return;
+      const k = await getSpxSpyRatio(date, settings.spxSpyRatio, raw);
+      if (cancelled) return;
+      if (!k.estimated) {
+        setScale({ ratio: cs.ratio, estimated: false }); // estimate failed: keep the fallback
+        return;
+      }
+      setScale(k);
+      setBars(scaleBars(raw, k.ratio));
+    })().catch((e: Error) => !cancelled && setError(e.message));
     return () => {
       cancelled = true;
     };
     // mergeVerdicts identity changes every render; verdict inputs are listed explicitly
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, date, shownTrades, settings.thresholdPct, settings.afterExitMinutes]);
+  }, [tab, date, shownTrades, settings.thresholdPct, settings.afterExitMinutes, settings.spxSpyRatio]);
 
   const onSelect = useCallback((id: string) => setSelectedId(id), []);
   const listRef = useRef<HTMLDivElement>(null);
@@ -201,7 +213,7 @@ export function ReplayPage() {
   };
 
   const selected = shownTrades.find((t) => t.id === selectedId) ?? null;
-  const cs = symbol ? chartSymbolFor(shownTrades[0]?.contract.underlying ?? symbol, settings.spxSpyRatio) : null;
+  const cs = tab ? chartSymbolFor(tab, settings.spxSpyRatio) : null;
 
   if (trades.length === 0) return <p className="muted page">{r.empty}</p>;
 
@@ -224,8 +236,8 @@ export function ReplayPage() {
         <div className="replay-top">
         <div className="toolbar">
           <div className="tabs">
-            {symbols.map(([s, list]) => (
-              <button key={s} className={s === symbol ? 'active' : ''} onClick={() => { setSymbol(s); setSelectedId(null); }}>
+            {tabs.map(([s, list]) => (
+              <button key={s} className={s === tab ? 'active' : ''} onClick={() => { setTab(s); setSelectedId(null); }}>
                 {s} <span className="muted small">{list.length}</span>
               </button>
             ))}
@@ -260,10 +272,17 @@ export function ReplayPage() {
             </button>
           </div>
         </div>
-        {cs?.isProxy && (
+        {tab && cs?.isProxy && (
           <p className="note">
-            <Term k="SPY近似">{r.proxyNote(cs.symbol, shownTrades[0]?.contract.underlying ?? '')}</Term>
-            {r.proxyNoteTail(cs.ratio)}
+            <Term k="SPY近似">{r.proxyNote(tab)}</Term>
+            {scale &&
+              (tab !== 'SPX'
+                ? r.proxyScaleFixed(cs.symbol, String(scale.ratio), tab)
+                : scale.estimated
+                  ? r.proxyScaleEstimated(cs.symbol, scale.ratio.toFixed(4), tab)
+                  : scale.pending
+                    ? r.proxyScalePending(cs.symbol, String(scale.ratio), tab)
+                    : r.proxyScaleFallback(cs.symbol, String(scale.ratio), tab))}
           </p>
         )}
         <div className="legend small legend-compact">
@@ -310,7 +329,7 @@ export function ReplayPage() {
         ) : bars === null ? (
           <div className="chart placeholder">{r.loadingBars}</div>
         ) : bars.length === 0 ? (
-          <div className="chart placeholder">{r.noBars(symbol ?? '')}</div>
+          <div className="chart placeholder">{r.noBars(cs?.symbol ?? '')}</div>
         ) : (
           <ReplayChart
             bars={bars}
@@ -320,7 +339,7 @@ export function ReplayPage() {
             verdicts={verdicts}
             selectedId={selectedId}
             onSelect={onSelect}
-            strikeRatio={cs?.ratio ?? 1}
+            approx={cs?.isProxy ?? false}
             showVwap={settings.showVwap}
             showEma={settings.showEma}
           />

@@ -8,6 +8,7 @@ import {
   createSeriesMarkers,
   type IChartApi,
   type ISeriesApi,
+  type LogicalRange,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
@@ -42,7 +43,8 @@ interface Props {
   verdicts: Map<string, TradeVerdict>;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  strikeRatio: number;
+  /** Bars come from a proxy ETF scaled to the underlying's points, so strike lines are approximate */
+  approx: boolean;
   showVwap: boolean;
   showEma: boolean;
 }
@@ -65,10 +67,12 @@ interface Base {
   disposed: { current: boolean };
 }
 
-export function ReplayChart({ bars, interval, showExtended, trades, verdicts, selectedId, onSelect, strikeRatio, showVwap, showEma }: Props) {
+export function ReplayChart({ bars, interval, showExtended, trades, verdicts, selectedId, onSelect, approx, showVwap, showEma }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [base, setBase] = useState<Base | null>(null);
   const lang = useLang(); // chart labels are drawn on canvas: redraw marks when the language changes
+  /** View of the chart just torn down, so a rebuild over the same bar times keeps the zoom. */
+  const lastView = useRef<{ key: string; range: LogicalRange } | null>(null);
 
   // 1. The chart and its candles. Rebuilt (and the view reset) only when the data itself changes,
   //    so zooming / panning survives selection and verdict updates.
@@ -104,7 +108,11 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
       wickDownColor: CANDLE_DOWN,
     });
     candles.setData(shown.map((b) => ({ time: toChart(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
-    chart.timeScale().fitContent();
+    // Same bar times as the chart just removed (e.g. the SPX ratio estimate arrived and only
+    // the price scale changed): keep the user's zoom. Anything else starts fitted.
+    const viewKey = `${shown[0].time}|${shown.length}|${interval}|${showExtended}`;
+    if (lastView.current?.key === viewKey) chart.timeScale().setVisibleLogicalRange(lastView.current.range);
+    else chart.timeScale().fitContent();
 
     const snap = (ms: number): number => {
       const t = Math.floor(ms / 1000);
@@ -132,6 +140,8 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
     const disposed = { current: false };
     setBase({ chart, candles, shown, compact, snap, lastGesture, markProgrammatic, disposed });
     return () => {
+      const range = chart.timeScale().getVisibleLogicalRange();
+      lastView.current = range ? { key: viewKey, range } : null;
       setBase(null);
       // On unmount React runs this cleanup before effect 2's, so mark the chart gone first.
       disposed.current = true;
@@ -211,12 +221,12 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
     const sel = trades.find((t) => t.id === selectedId);
     const strike = sel
       ? candles.createPriceLine({
-          price: Number(sel.contract.strike) / strikeRatio,
+          price: Number(sel.contract.strike),
           color: sel.bias === 'BULLISH' ? BULL : BEAR,
           lineStyle: LineStyle.Dashed,
           lineWidth: 1,
           axisLabelVisible: true,
-          title: `${tr().trade.chartStrike} ${sel.contract.strike}${strikeRatio !== 1 ? ' (≈)' : ''}`,
+          title: `${tr().trade.chartStrike} ${sel.contract.strike}${approx ? ' (≈)' : ''}`,
         })
       : null;
 
@@ -245,7 +255,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
       if (strike) candles.removePriceLine(strike);
       lines.forEach((l) => chart.removeSeries(l));
     };
-  }, [base, bars, trades, verdicts, selectedId, onSelect, strikeRatio, interval, lang]);
+  }, [base, bars, trades, verdicts, selectedId, onSelect, approx, interval, lang]);
 
   // 2b. Reference overlays (VWAP, EMA 9/21). Thin, non-interactive, and they never move the view.
   useEffect(() => {

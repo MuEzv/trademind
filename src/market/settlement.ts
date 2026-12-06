@@ -1,8 +1,8 @@
 import { db } from '../db/db';
 import { nyDateTime, nyMinuteOfDay } from '../core/time';
-import { alpacaGetJson } from './alpaca';
 import type { Bar } from './bars';
 import { getMinuteBars } from './candles';
+import { fetchOptionBars, occ, type OptionBar } from './optionBars';
 
 /**
  * Index options (SPXW etc.) are cash-settled at the official close, which the
@@ -31,17 +31,6 @@ export function impliedCloseFromParity(quotes: ParityQuote[]): { price: number; 
 const STRIKE_STEP: Record<string, number> = { SPX: 5, XSP: 1, NDX: 10, RUT: 5 };
 /** Strikes on each side of the centre to sample. */
 const SPAN = 20;
-/** Option symbols per bars request (Alpaca allows up to 100). */
-const BATCH = 100;
-
-function occ(root: string, date: string, cp: 'C' | 'P', strike: number): string {
-  return `${root}${date.slice(2).replace(/-/g, '')}${cp}${String(Math.round(strike * 1000)).padStart(8, '0')}`;
-}
-
-interface OptionBar {
-  t: string;
-  c: number;
-}
 
 /**
  * Estimate one day's settlement for an index from its option prices in the
@@ -63,27 +52,9 @@ export async function fetchSettlementEstimate(
   const symbols = grid.flatMap((k) => [occ(root, date, 'C', k), occ(root, date, 'P', k)]);
   const closeAt = nyDateTime(date, 16, 0);
   const lastBars = new Map<string, OptionBar>();
-  for (let i = 0; i < symbols.length; i += BATCH) {
-    let pageToken: string | null = null;
-    do {
-      const params = new URLSearchParams({
-        symbols: symbols.slice(i, i + BATCH).join(','),
-        timeframe: '1Min',
-        start: new Date(nyDateTime(date, 15, 50)).toISOString(),
-        end: new Date(closeAt).toISOString(),
-        limit: '10000',
-      });
-      if (pageToken) params.set('page_token', pageToken);
-      const json = await alpacaGetJson<{ bars: Record<string, OptionBar[]> | null; next_page_token: string | null }>(
-        '/v1beta1/options/bars',
-        params,
-      );
-      for (const [sym, bars] of Object.entries(json.bars ?? {})) {
-        const last = bars[bars.length - 1];
-        if (last) lastBars.set(sym, last);
-      }
-      pageToken = json.next_page_token;
-    } while (pageToken);
+  for (const [sym, bars] of await fetchOptionBars(symbols, nyDateTime(date, 15, 50), closeAt)) {
+    const last = bars[bars.length - 1];
+    if (last) lastBars.set(sym, last);
   }
 
   // Only use strikes whose call and put both traded in the last two minutes.

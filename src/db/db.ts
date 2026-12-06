@@ -46,6 +46,18 @@ export interface SettlementCache {
   fetchedAt: number;
 }
 
+export interface RatioCache {
+  /** `SPX|${YYYY-MM-DD}` */
+  key: string;
+  /** Estimated SPX ÷ SPY for the day, or null when it could not be estimated */
+  ratio: number | null;
+  /** Minutes the estimate is the median of */
+  minutes: number;
+  fetchedAt: number;
+  /** True once the trading day is over, so the cache never needs refreshing */
+  complete: boolean;
+}
+
 /** The trader's own note on one trade (P2). Keyed by the trade id from pairing. */
 export interface TradeNote {
   tradeId: string;
@@ -93,6 +105,8 @@ class TradeMindDb extends Dexie {
   settlements!: Table<SettlementCache, string>;
   /** Trader's notes and emotion tags, one row per trade. Included in backups. */
   notes!: Table<TradeNote, string>;
+  /** Daily SPX ÷ SPY ratios estimated from SPXW options. Derived data, kept out of backups. */
+  ratios!: Table<RatioCache, string>;
 
   constructor() {
     super('trademind');
@@ -106,6 +120,7 @@ class TradeMindDb extends Dexie {
     this.version(2).stores({ secrets: 'key' });
     this.version(3).stores({ settlements: 'key' });
     this.version(4).stores({ notes: 'tradeId, updatedAt' });
+    this.version(5).stores({ ratios: 'key' });
   }
 }
 
