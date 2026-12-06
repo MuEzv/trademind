@@ -6,6 +6,7 @@ import { saveNote } from '../db/repo';
 import { setLang, useLang, useT } from '../i18n';
 import { buildTrades, expirationTime, isCashSettled, settlementKey, type OptionTrade } from '../engine/pairing';
 import { ensureSettlements, loadSettlements, type SettlementNeed } from '../market/settlement';
+import { evaluateCached } from '../market/evaluate';
 import type { TradeVerdict } from '../engine/verdict';
 import { ImportPage } from './ImportPage';
 import { ReplayPage } from './ReplayPage';
@@ -99,6 +100,29 @@ export function App() {
       cancelled = true;
     };
   }, [trades, settlements]);
+
+  // Verdicts live only in memory, so they are empty after every start and whenever
+  // a setting that affects them changes. Restore them from candles already cached
+  // on this device (no network); only days never fetched still need the button.
+  useEffect(() => {
+    if (loading) return;
+    const todo = trades.filter((t) => t.closedAt !== null && !verdicts.has(t.id));
+    if (todo.length === 0) return;
+    let cancelled = false;
+    evaluateCached(todo, settings)
+      .then((m) => {
+        if (cancelled || m.size === 0) return;
+        setVerdicts((prev) => {
+          const next = new Map(prev);
+          m.forEach((v, k) => next.has(k) || next.set(k, v));
+          return next;
+        });
+      })
+      .catch((e) => console.warn('Could not judge trades from cached candles:', e));
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, trades, verdicts, settings]);
 
   const value: AppState = {
     fills,

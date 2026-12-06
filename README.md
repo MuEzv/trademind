@@ -63,7 +63,7 @@ Open <http://localhost:5180>.
 
 1. **Import**: drop your Webull CSV on the 导入 (Import) page.
 2. **Add a market-data key**: on 设置 → 行情 API key (Settings → Market data API key), enter your Alpaca Key ID and Secret Key and click 验证并保存 (Verify and save).
-3. **Replay**: open 日内复盘 (Intraday replay) and pick a day, or click 拉取行情并判定 (Fetch data and judge) on the 汇总 (Summary) page to judge every trading day at once.
+3. **Replay**: open 日内复盘 (Intraday replay) and pick a day, or click 拉取行情并判定 (Fetch data and judge) on the 汇总 (Summary) page to judge every trading day at once. Fetched days are cached on the device, so after that the Summary is complete as soon as the app opens; the button is only needed for new days.
 
 ### Exporting from Webull
 
