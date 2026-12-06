@@ -135,8 +135,8 @@ export function describeTrade(t: OptionTrade, v: TradeVerdict | undefined, spxSp
   const win = Number(t.pnl) >= 0;
   const amt = money(Math.abs(Number(t.pnl))).replace('+', '');
   if (t.status === 'EXPIRED') {
-    const how = t.settlement ? m.settledHow(t.contract.underlying, t.settlement, price(t.avgExit)) : m.worthlessHow;
-    s += m.expiredResult(how, win, amt);
+    s += m.expiredResult(expiryHow(t), win, amt);
+    if (t.flags.includes('NEAR_STRIKE')) s += m.nearStrike;
   } else {
     s += m.closedResult(price(t.avgExit), win, amt);
   }
@@ -150,13 +150,46 @@ export function describeTrade(t: OptionTrade, v: TradeVerdict | undefined, spxSp
   return s;
 }
 
+/** Recap clause for how a position held to expiration was valued. */
+function expiryHow(t: OptionTrade): string {
+  const m = tr().recap;
+  const u = t.contract.underlying;
+  const s = t.settlement;
+  if (s === undefined) return m.worthlessHow;
+  const p = price(t.avgExit);
+  const shares = (t.exits.at(-1)?.quantity ?? 0) * t.contract.multiplier;
+  if (t.flags.includes('EXERCISED')) return m.exercisedHow(u, s, p, shares);
+  if (t.flags.includes('ASSIGNED')) return m.assignedHow(u, s, p, shares, t.contract.optionType === 'CALL');
+  if (t.flags.includes('EXPIRED_OTM')) return m.otmHow(u, s);
+  return m.settledHow(u, s, p);
+}
+
 /** Exit column text: average exit, or the expiration outcome. */
 export function exitLabel(t: OptionTrade): string {
+  const m = tr().trade;
   if (t.status !== 'EXPIRED') return price(t.avgExit);
-  return t.settlement ? tr().trade.exitSettled(price(t.avgExit)) : tr().trade.exitExpired;
+  if (t.flags.includes('EXERCISED')) return m.exitExercised(price(t.avgExit));
+  if (t.flags.includes('ASSIGNED')) return m.exitAssigned(price(t.avgExit));
+  if (t.flags.includes('EXPIRED_CASH_SETTLED')) return m.exitSettled(price(t.avgExit));
+  return m.exitExpired;
 }
 
 /** Badge text for a trade held to expiration. */
 export function expiryBadge(t: OptionTrade): string {
-  return t.settlement ? tr().trade.badgeSettled(t.contract.underlying, t.settlement) : tr().trade.badgeExpired;
+  const m = tr().trade;
+  const u = t.contract.underlying;
+  const s = t.settlement;
+  if (s === undefined) return m.badgeExpired;
+  if (t.flags.includes('EXERCISED')) return m.badgeExercised(u, s);
+  if (t.flags.includes('ASSIGNED')) return m.badgeAssigned(u, s);
+  if (t.flags.includes('EXPIRED_OTM')) return m.badgeOtm(u, s);
+  return m.badgeSettled(u, s);
+}
+
+/** Word for the synthetic expiration leg: expired, exercised or assigned. */
+export function expiryLegLabel(t: OptionTrade): string {
+  const m = tr().trade;
+  if (t.flags.includes('EXERCISED')) return m.exercised;
+  if (t.flags.includes('ASSIGNED')) return m.assigned;
+  return m.expired;
 }

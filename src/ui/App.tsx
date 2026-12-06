@@ -4,7 +4,7 @@ import type { OptionFill } from '../core/types';
 import { db, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings, type TradeNote } from '../db/db';
 import { saveNote } from '../db/repo';
 import { setLang, useLang, useT } from '../i18n';
-import { buildTrades, isCashSettled, settlementKey, type OptionTrade } from '../engine/pairing';
+import { buildTrades, expirationTime, isCashSettled, settlementKey, type OptionTrade } from '../engine/pairing';
 import { ensureSettlements, loadSettlements, type SettlementNeed } from '../market/settlement';
 import type { TradeVerdict } from '../engine/verdict';
 import { ImportPage } from './ImportPage';
@@ -69,15 +69,20 @@ export function App() {
     [fills, settings.feePerContract, settlements],
   );
 
-  // Index options held to expiration settle in cash. Estimate any missing
-  // settlement prices in the background; until then they count as worthless.
+  // Positions held to expiration are valued from the underlying: index options at
+  // an estimated cash settlement, equity / ETF options at the regular-session close
+  // (exercised / assigned when in the money). Fetch missing prices in the background;
+  // until then they count as worthless.
   useEffect(() => {
     const needs = new Map<string, SettlementNeed>();
     for (const t of trades) {
-      if (t.status !== 'EXPIRED' || !isCashSettled(t.contract)) continue;
+      if (t.status !== 'EXPIRED') continue;
       const key = settlementKey(t.contract);
       if (key in settlements) continue;
-      const n = needs.get(key) ?? { key, underlying: t.contract.underlying, root: t.contract.root, date: t.contract.expiration, strikes: [] };
+      const kind = isCashSettled(t.contract) ? 'cash' : 'close';
+      // The free data feed lags by 15 minutes; wait until the close is available.
+      if (kind === 'close' && Date.now() < expirationTime(t.contract) + 20 * 60_000) continue;
+      const n = needs.get(key) ?? { kind, key, underlying: t.contract.underlying, root: t.contract.root, date: t.contract.expiration, strikes: [] };
       n.strikes.push(Number(t.contract.strike));
       needs.set(key, n);
     }

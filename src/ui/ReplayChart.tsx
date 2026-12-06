@@ -29,6 +29,7 @@ import {
   VERDICT_COLOR,
   VWAP_COLOR,
   contractShort,
+  expiryLegLabel,
   money,
 } from './format';
 import { tr, useLang } from '../i18n';
@@ -176,7 +177,7 @@ export function ReplayChart({ bars, interval, showExtended, trades, verdicts, se
           shape: 'circle',
           color: dim(leg.synthetic ? EXPIRED_COLOR : EXIT_COLOR, selected),
           size: compact ? 0.6 : selected ? 1.5 : 0.8,
-          text: selected ? `${leg.synthetic ? tr().trade.chartExpired : ''}${pnlText}` : '',
+          text: selected ? `${leg.synthetic ? `${expiryLegLabel(t)} ` : ''}${pnlText}` : '',
         });
       });
 

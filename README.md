@@ -84,7 +84,10 @@ Alternatively, copy `.env.example` to `.env.local` and put the keys there. The d
 - **Order-level data**: Webull exports orders, with partial fills already merged into one row, so the average fill price and fill time are used. Fees aren't included in the export; you can estimate them per contract in Settings.
 - **Trade pairing**: for each contract, a trade starts when the position leaves zero and ends when it returns to zero; scaling in and out stays within the same trade. Selling before buying is treated as a short (sell-to-open).
 - **P&L**: long = (closing value − opening value) × 100 − fees; short is the reverse. All maths uses decimal arithmetic (decimal.js).
-- **Expiry**: positions still open at 16:00 ET on the expiration date are settled at 0 and flagged "expired (inferred)".
+- **Expiry**: positions still open at 16:00 ET on the expiration date are valued from the underlying (needs the Alpaca key):
+  - Index options (SPX, XSP, NDX, RUT) are cash-settled at an estimated settlement price.
+  - Stock / ETF options (SPY, QQQ, …) use the regular-session close. In the money by at least $0.01 means a long is **exercised** into shares and a short is **assigned**; P&L counts the intrinsic value, and later moves in the shares are not included. Out of the money expires at 0. A close within 0.1% of the strike gets a "check Webull" warning.
+  - Without a price, the position counts as worthless and is flagged "expired (inferred)".
 - **Direction verdict**: compares the closing prices of the 1-minute bars at entry and exit. A move in the expected direction beyond the threshold (default 0.1%) is "right", beyond it the other way is "wrong", anything smaller is "flat"; accuracy excludes flat trades. The move in the 30 minutes after exit is also recorded, to hint at "closed too early" or "got out in time".
 - **SPY as a stand-in for SPX**: SPXW / SPX options settle on an index, and free feeds have no index candles, so SPY (which tracks SPX almost exactly) is used for the chart and the verdict. Strike lines are converted with SPX ÷ SPY ≈ 10 (adjustable in Settings). NDX and RUT use QQQ and IWM the same way.
 

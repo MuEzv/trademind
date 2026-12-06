@@ -26,6 +26,7 @@ import {
   duration,
   exitLabel,
   expiryBadge,
+  expiryLegLabel,
   holdMinutes,
   money,
   pct,
@@ -349,7 +350,7 @@ export function ReplayPage() {
                 <span key={`e${i}`}>{tx.trade.open} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
               ))}
               {selected.exits.map((l, i) => (
-                <span key={`x${i}`}>{l.synthetic ? tx.trade.expired : tx.trade.close} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
+                <span key={`x${i}`}>{l.synthetic ? expiryLegLabel(selected) : tx.trade.close} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
               ))}
             </div>
             <NoteEditor tradeId={selected.id} />
@@ -403,7 +404,7 @@ export function ReplayPage() {
                         <span key={`e${i}`}>{tx.trade.open} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
                       ))}
                       {t.exits.map((l, i) => (
-                        <span key={`x${i}`}>{l.synthetic ? tx.trade.expired : tx.trade.close} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
+                        <span key={`x${i}`}>{l.synthetic ? expiryLegLabel(t) : tx.trade.close} {nyClock(l.time)} ×{l.quantity} @{price(l.price)}</span>
                       ))}
                     </div>
                   </>

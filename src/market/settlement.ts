@@ -1,6 +1,8 @@
 import { db } from '../db/db';
-import { nyDateTime } from '../core/time';
+import { nyDateTime, nyMinuteOfDay } from '../core/time';
 import { alpacaGetJson } from './alpaca';
+import type { Bar } from './bars';
+import { getMinuteBars } from './candles';
 
 /**
  * Index options (SPXW etc.) are cash-settled at the official close, which the
@@ -95,6 +97,17 @@ export async function fetchSettlementEstimate(
   return impliedCloseFromParity(quotes);
 }
 
+/**
+ * Regular-session close from one day's 1-minute bars: the close of the last bar
+ * before 16:00 ET. Null unless that bar is within the final five minutes.
+ */
+export function regularClose(bars: Bar[]): number | null {
+  let last: Bar | null = null;
+  for (const b of bars) if (nyMinuteOfDay(b.time * 1000) < 960) last = b;
+  if (!last || nyMinuteOfDay(last.time * 1000) < 955) return null;
+  return last.close;
+}
+
 /** Cached settlement estimates keyed `${underlying}|${date}`. */
 export async function loadSettlements(): Promise<Record<string, number>> {
   const rows = await db.settlements.toArray();
@@ -104,6 +117,8 @@ export async function loadSettlements(): Promise<Record<string, number>> {
 }
 
 export interface SettlementNeed {
+  /** `cash`: estimate an index settlement; `close`: an equity / ETF regular-session close */
+  kind: 'cash' | 'close';
   key: string;
   underlying: string;
   root: string;
@@ -119,9 +134,16 @@ export async function ensureSettlements(needs: SettlementNeed[]): Promise<boolea
   let changed = false;
   for (const n of needs) {
     if (await db.settlements.get(n.key)) continue;
-    const est = await fetchSettlementEstimate(n.underlying, n.root, n.date, n.strikes);
+    const est =
+      n.kind === 'cash'
+        ? await fetchSettlementEstimate(n.underlying, n.root, n.date, n.strikes)
+        : closeEstimate(regularClose(await getMinuteBars(n.underlying, n.date)));
     await db.settlements.put({ key: n.key, price: est?.price ?? null, samples: est?.samples ?? 0, fetchedAt: Date.now() });
     changed = true;
   }
   return changed;
+}
+
+function closeEstimate(close: number | null): { price: number; samples: number } | null {
+  return close === null ? null : { price: close, samples: 1 };
 }

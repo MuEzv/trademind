@@ -12,7 +12,18 @@ export interface TradeLeg {
 }
 
 export type TradeStatus = 'OPEN' | 'CLOSED' | 'EXPIRED';
-export type TradeFlag = 'EXPIRED_ASSUMED_WORTHLESS' | 'EXPIRED_CASH_SETTLED' | 'SPLIT_FILL';
+export type TradeFlag =
+  | 'EXPIRED_ASSUMED_WORTHLESS'
+  | 'EXPIRED_CASH_SETTLED'
+  /** Equity / ETF option that finished in the money: a long was exercised into shares */
+  | 'EXERCISED'
+  /** Equity / ETF option that finished in the money: a short was assigned */
+  | 'ASSIGNED'
+  /** Equity / ETF option that finished out of the money and expired at zero */
+  | 'EXPIRED_OTM'
+  /** The underlying closed very near the strike, so the real outcome may differ */
+  | 'NEAR_STRIKE'
+  | 'SPLIT_FILL';
 
 export interface OptionTrade {
   id: string;
@@ -33,7 +44,10 @@ export interface OptionTrade {
   fees: string;
   /** Net P&L (gross − fees), null while open */
   pnl: string | null;
-  /** Underlying settlement price used for a cash-settled expiration (estimated) */
+  /**
+   * Underlying price used at expiration (estimated): the cash settlement for index
+   * options, the regular-session close for equity / ETF options.
+   */
   settlement?: string;
   flags: TradeFlag[];
 }
@@ -44,9 +58,10 @@ export interface PairingOptions {
   /** Positions whose expiration close is before this instant are treated as expired. */
   asOf?: number;
   /**
-   * Settlement prices of cash-settled underlyings, keyed `${underlying}|${YYYY-MM-DD}`.
-   * Positions in those options held to expiration settle at intrinsic value
-   * instead of being assumed worthless.
+   * Underlying prices at expiration, keyed `${underlying}|${YYYY-MM-DD}`: the estimated
+   * cash settlement for index options, the regular-session close for equity / ETF
+   * options. Positions held to expiration are valued at intrinsic value instead of
+   * being assumed worthless; in-the-money equity options are flagged exercised / assigned.
    */
   settlements?: Record<string, number>;
 }
@@ -57,6 +72,11 @@ const CASH_SETTLED = new Set(['SPX', 'XSP', 'NDX', 'RUT']);
 export function isCashSettled(contract: OptionContract): boolean {
   return CASH_SETTLED.has(contract.underlying);
 }
+
+/** Equity options auto-exercise at least this far in the money (OCC exercise-by-exception). */
+const AUTO_EXERCISE = 0.01;
+/** A close within this fraction of the strike may not reflect the real exercise decision. */
+const NEAR_STRIKE_PCT = 0.001;
 
 export function settlementKey(contract: OptionContract): string {
   return `${contract.underlying}|${contract.expiration}`;
@@ -188,19 +208,29 @@ export function buildTrades(fills: OptionFill[], opts: PairingOptions = {}): Opt
     if (draft) {
       const expiry = expirationTime(draft.contract);
       if (expiry <= asOf) {
-        const settle = isCashSettled(draft.contract) ? opts.settlements?.[settlementKey(draft.contract)] : undefined;
+        const settle = opts.settlements?.[settlementKey(draft.contract)];
+        const cash = isCashSettled(draft.contract);
+        let value = settle === undefined ? new Decimal(0) : intrinsicValue(draft.contract, settle);
+        // Equity options less than a cent in the money are not auto-exercised.
+        if (!cash && value.lt(AUTO_EXERCISE)) value = new Decimal(0);
         draft.exits.push({
           fillId: 'EXPIRATION',
           quantity: Math.abs(position),
-          price: settle === undefined ? '0' : intrinsicValue(draft.contract, settle).toString(),
+          price: value.toString(),
           time: expiry,
           synthetic: true,
         });
         if (settle === undefined) {
           draft.flags.add('EXPIRED_ASSUMED_WORTHLESS');
         } else {
-          draft.flags.add('EXPIRED_CASH_SETTLED');
           draft.settlement = settle;
+          if (cash) draft.flags.add('EXPIRED_CASH_SETTLED');
+          else if (value.isZero()) draft.flags.add('EXPIRED_OTM');
+          else draft.flags.add(draft.direction === 'LONG' ? 'EXERCISED' : 'ASSIGNED');
+          const strike = Number(draft.contract.strike);
+          if (!cash && Math.abs(settle - strike) <= strike * NEAR_STRIKE_PCT) {
+            draft.flags.add('NEAR_STRIKE');
+          }
         }
         trades.push(finalize(draft, 'EXPIRED', fee));
       } else {

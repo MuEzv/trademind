@@ -117,11 +117,39 @@ describe('buildTrades', () => {
     expect(t.flags).toContain('EXPIRED_CASH_SETTLED');
   });
 
-  it('ignores settlements for options that are not cash-settled', () => {
+  it('marks an in-the-money long equity option as exercised at intrinsic value', () => {
     const spy = 'SPY261204P00700000';
     const [t] = buildTrades([fill(spy, 'BUY', 1, '0.5', '15:40')], { asOf, settlements: { 'SPY|2026-12-04': 690 } });
+    expect(t.exits[0].price).toBe('10');
+    expect(t.pnl).toBe('950');
+    expect(t.settlement).toBe('690');
+    expect(t.flags).toContain('EXERCISED');
+    expect(t.flags).not.toContain('EXPIRED_ASSUMED_WORTHLESS');
+  });
+
+  it('marks an in-the-money short equity option as assigned', () => {
+    const spy = 'SPY261204C00600000';
+    const [t] = buildTrades([fill(spy, 'SELL', 2, '1.2', '15:00')], { asOf, settlements: { 'SPY|2026-12-04': 601.5 } });
+    expect(t.exits[0].price).toBe('1.5');
+    expect(t.pnl).toBe('-60');
+    expect(t.flags).toContain('ASSIGNED');
+  });
+
+  it('expires an out-of-the-money equity option at zero, flagging a close near the strike', () => {
+    const spy = 'SPY261204C00600000';
+    const [t] = buildTrades([fill(spy, 'BUY', 1, '0.3', '15:00')], { asOf, settlements: { 'SPY|2026-12-04': 599.995 } });
     expect(t.exits[0].price).toBe('0');
-    expect(t.flags).toContain('EXPIRED_ASSUMED_WORTHLESS');
+    expect(t.flags).toEqual(expect.arrayContaining(['EXPIRED_OTM', 'NEAR_STRIKE']));
+    const [far] = buildTrades([fill(spy, 'BUY', 1, '0.3', '15:00')], { asOf, settlements: { 'SPY|2026-12-04': 590 } });
+    expect(far.flags).toContain('EXPIRED_OTM');
+    expect(far.flags).not.toContain('NEAR_STRIKE');
+  });
+
+  it('does not auto-exercise an equity option less than a cent in the money', () => {
+    const spy = 'SPY261204C00600000';
+    const [t] = buildTrades([fill(spy, 'BUY', 1, '0.3', '15:00')], { asOf, settlements: { 'SPY|2026-12-04': 600.005 } });
+    expect(t.exits[0].price).toBe('0');
+    expect(t.flags).toContain('EXPIRED_OTM');
   });
 
   it('keeps unexpired positions open', () => {
