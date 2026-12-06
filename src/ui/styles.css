@@ -170,6 +170,25 @@ main { min-height: calc(100vh - 100px); }
 .note-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .tags-cell { max-width: 280px; }
 
+/* ---------- Accounts ---------- */
+.account-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; color: var(--muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.account-choice { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.account-choice > label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.account-form { margin-top: 12px; }
+.account-choice .account-form { margin-top: 0; }
+.account-form-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.account-form-row input { flex: 1 1 180px; min-width: 0; max-width: 320px; }
+.form-error { color: var(--bear); margin: 6px 0 0; }
+.warning { background: rgba(217, 180, 90, 0.1); border: 1px solid rgba(217, 180, 90, 0.45); color: #d9b45a; padding: 10px 12px; border-radius: 8px; margin: 8px 0; }
+.warning .small { color: var(--muted); margin-top: 4px; }
+.confirm-box { border: 1px solid rgba(239, 83, 80, 0.4); background: rgba(239, 83, 80, 0.06); border-radius: 8px; padding: 12px; margin-top: 12px; }
+.confirm-box p { margin: 0 0 8px; }
+.confirm-box .check { margin-left: 0; }
+.accounts-table tbody tr, .table tbody tr.no-click { cursor: default; }
+.accounts-table td:first-child { width: 100%; }
+.accounts-table input { width: 100%; min-width: 140px; }
+.row-actions { text-align: right; }
+
 /* ---------- Phone-only pieces, hidden on desktop ---------- */
 .trade-cards, .legend-compact, .day-date-short, .tab-label-short, .tab-icon, .mobile-only { display: none; }
 .topbar nav button { display: inline-flex; align-items: center; gap: 6px; }
@@ -254,6 +273,9 @@ main { min-height: calc(100vh - 100px); }
   .toolbar { gap: 6px; margin-bottom: 4px; }
   .toolbar .tabs button { min-height: 36px; padding: 0 10px; }
   .toolbar .tabs button.overlay-toggle { padding: 0 8px; }
+  .toolbar .account-picker { min-height: 36px; padding: 0 8px; max-width: 160px; }
+  .account-form-row input { max-width: none; font-size: 16px; } /* 16px stops iOS zooming into the field */
+  .accounts-table td { white-space: normal; }
   .check { margin-left: 2px; font-size: 13px; }
   .note { margin: 2px 4px; }
   .legend-full, .replay-bottom .table.trades, .replay-bottom .detail { display: none; }

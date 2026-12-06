@@ -36,13 +36,19 @@ import {
 } from './format';
 import { ReplayChart } from './ReplayChart';
 import { NoteEditor } from './NoteEditor';
+import { AccountPicker, useAccountLabel } from './AccountPicker';
+import { ALL_ACCOUNTS } from '../core/account';
 import { Term } from './Term';
 import { useT } from '../i18n';
 
 export function ReplayPage() {
-  const { trades, settings, verdicts, mergeVerdicts, replayTarget, notes, updateSettings } = useApp();
+  const { trades: allTrades, visibleTrades: trades, settings, verdicts, mergeVerdicts, replayTarget, notes, updateSettings, accounts, accountFilter } =
+    useApp();
   const tx = useT();
   const r = tx.replay;
+  const accountLabel = useAccountLabel();
+  /** "All accounts" view with several accounts: tag each trade with its account */
+  const showAccount = accounts.length > 1 && accountFilter === ALL_ACCOUNTS;
 
   const days = useMemo(() => {
     const m = new Map<string, { pnl: number; count: number }>();
@@ -78,9 +84,21 @@ export function ReplayPage() {
     }
   }, [replayTarget]);
 
+  // Pick the newest day when none is open yet. When the account filter changes and the open day
+  // has none of its trades, move to the newest day too. Explicit jumps (Summary calendar by close
+  // date, after an import) may land on a day without openings; those are left alone.
+  const prevFilter = useRef(accountFilter);
   useEffect(() => {
-    if (!date && days.length) setDate(days[0][0]);
-  }, [date, days]);
+    const filterChanged = prevFilter.current !== accountFilter;
+    prevFilter.current = accountFilter;
+    if (!days.length) return;
+    if (!date) {
+      setDate(days[0][0]);
+    } else if (filterChanged && !days.some(([d]) => d === date)) {
+      setDate(days[0][0]);
+      setSelectedId(null);
+    }
+  }, [date, days, accountFilter]);
 
   const dayTrades = useMemo(() => trades.filter((t) => date && nyDate(t.openedAt) === date), [trades, date]);
 
@@ -215,7 +233,17 @@ export function ReplayPage() {
   const selected = shownTrades.find((t) => t.id === selectedId) ?? null;
   const cs = tab ? chartSymbolFor(tab, settings.spxSpyRatio) : null;
 
-  if (trades.length === 0) return <p className="muted page">{r.empty}</p>;
+  if (allTrades.length === 0) return <p className="muted page">{r.empty}</p>;
+  // The filtered account has no trades: keep the picker reachable so the user can switch back.
+  if (trades.length === 0)
+    return (
+      <div className="page">
+        <div className="head-controls">
+          <AccountPicker />
+        </div>
+        <p className="muted">{tx.accounts.emptyAccount}</p>
+      </div>
+    );
 
   return (
     <div className="replay">
@@ -243,6 +271,7 @@ export function ReplayPage() {
             ))}
           </div>
           <div className="tabs">
+            <AccountPicker />
             {[1, 5].map((i) => (
               <button key={i} className={interval === i ? 'active' : ''} onClick={() => setInterval(i as 1 | 5)}>
                 {r.interval(i)}
@@ -353,6 +382,7 @@ export function ReplayPage() {
             <div className="detail-head">
               <strong style={{ color: selected.bias === 'BULLISH' ? BULL : BEAR }}>{biasLabel(selected)}</strong>
               <span>{contractLong(selected)}</span>
+              {showAccount && <span className="account-tag">{accountLabel(selected.accountId)}</span>}
               {verdicts.get(selected.id)?.quadrant && (
                 <span className="badge" style={{ background: QUADRANT_INFO[verdicts.get(selected.id)!.quadrant!].color }}>
                   {QUADRANT_INFO[verdicts.get(selected.id)!.quadrant!].icon} {QUADRANT_INFO[verdicts.get(selected.id)!.quadrant!].label}
@@ -401,6 +431,7 @@ export function ReplayPage() {
                     <span className="muted">{nyClock(t.openedAt)}</span>
                     <strong style={{ color: t.bias === 'BULLISH' ? BULL : BEAR }}>{biasArrow(t)}</strong>
                     <span>{t.contract.strike} {t.contract.optionType === 'CALL' ? 'Call' : 'Put'}</span>
+                    {showAccount && <span className="account-tag">{accountLabel(t.accountId)}</span>}
                   </span>
                   <strong className={pnlClass(t.pnl)}>{money(t.pnl)}</strong>
                 </div>
@@ -464,7 +495,10 @@ export function ReplayPage() {
                   <td>{nyClock(t.openedAt)}</td>
                   <td style={{ color: t.bias === 'BULLISH' ? BULL : BEAR }}>{biasArrow(t)}</td>
                   <td>{actionLabel(t)}</td>
-                  <td>{contractLong(t)}</td>
+                  <td>
+                    {contractLong(t)}
+                    {showAccount && <span className="account-tag">{accountLabel(t.accountId)}</span>}
+                  </td>
                   <td>{t.quantity}</td>
                   <td>
                     {price(t.avgEntry)} → {exitLabel(t)}

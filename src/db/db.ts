@@ -1,9 +1,12 @@
 import Dexie, { type Table } from 'dexie';
 import type { OptionFill } from '../core/types';
 import type { Bar } from '../market/bars';
+import { DEFAULT_ACCOUNT_ID } from '../core/account';
 
 export interface ImportBatch {
   id: string;
+  /** Account the file was imported into (set to 'default' for batches older than v6) */
+  accountId: string;
   broker: 'WEBULL';
   fileName: string;
   parserVersion: number;
@@ -15,6 +18,16 @@ export interface ImportBatch {
   errorCount: number;
   firstTime: number | null;
   lastTime: number | null;
+  createdAt: number;
+}
+
+/**
+ * A trading account (ADR-0009). The id is permanent; the name is for display only. The default
+ * account has a row only once it has been renamed; until then it is virtual.
+ */
+export interface Account {
+  id: string;
+  name: string;
   createdAt: number;
 }
 
@@ -79,6 +92,10 @@ export interface Settings {
   showEma: boolean;
   /** Summary page: count daily P&L by open date, or by close date like the Webull app */
   dayBy: 'open' | 'close';
+  /** Replay / Summary account filter: 'all' or an account id */
+  accountFilter: string;
+  /** Import page: the account the last file was imported into, preselected next time */
+  importAccountId: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -91,6 +108,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showVwap: false,
   showEma: false,
   dayBy: 'open',
+  accountFilter: 'all',
+  importAccountId: DEFAULT_ACCOUNT_ID,
 };
 
 class TradeMindDb extends Dexie {
@@ -107,6 +126,8 @@ class TradeMindDb extends Dexie {
   notes!: Table<TradeNote, string>;
   /** Daily SPX ÷ SPY ratios estimated from SPXW options. Derived data, kept out of backups. */
   ratios!: Table<RatioCache, string>;
+  /** Named accounts. Included in backups. */
+  accounts!: Table<Account, string>;
 
   constructor() {
     super('trademind');
@@ -121,6 +142,22 @@ class TradeMindDb extends Dexie {
     this.version(3).stores({ settlements: 'key' });
     this.version(4).stores({ notes: 'tradeId, updatedAt' });
     this.version(5).stores({ ratios: 'key' });
+    // Multi-account (ADR-0009): existing fills and batches join the default account. No
+    // primary key changes, so trade ids and the notes keyed by them stay valid.
+    this.version(6)
+      .stores({
+        fills: 'id, batchId, time, accountId, fingerprint',
+        batches: 'id, createdAt, accountId',
+        accounts: 'id, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('fills').toCollection().modify((f: OptionFill) => {
+          f.accountId ??= DEFAULT_ACCOUNT_ID;
+        });
+        await tx.table('batches').toCollection().modify((b: ImportBatch) => {
+          b.accountId ??= DEFAULT_ACCOUNT_ID;
+        });
+      });
   }
 }
 

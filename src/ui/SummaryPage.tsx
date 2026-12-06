@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { nyDate } from '../core/time';
 import type { Quadrant } from '../engine/verdict';
 import type { OptionTrade } from '../engine/pairing';
-import { summarize, summarizeByTag, type AccuracyBucket, type DayRow } from '../engine/stats';
+import { summarize, summarizeByAccount, summarizeByTag, UNKNOWN_ACCOUNT, type AccuracyBucket, type DayRow } from '../engine/stats';
 import { evaluateAll } from '../market/evaluate';
 import { useApp } from './App';
 import { Stat } from './ImportPage';
@@ -11,17 +11,21 @@ import { nyClock } from '../core/time';
 import { Term } from './Term';
 import { useT } from '../i18n';
 import { UNTAGGED } from '../engine/stats';
+import { ALL_ACCOUNTS } from '../core/account';
+import { AccountPicker, useAccountLabel } from './AccountPicker';
 
 type Range = 'all' | '7' | '30' | string; // string = YYYY-MM
 
 export function SummaryPage() {
-  const { trades, verdicts, mergeVerdicts, settings, updateSettings, openReplay, notes } = useApp();
+  const { visibleTrades: trades, verdicts, mergeVerdicts, settings, updateSettings, openReplay, notes, accounts, accountFilter, setAccountFilter } =
+    useApp();
+  const accountLabel = useAccountLabel();
   const dayBy = settings.dayBy;
   // The time a trade counts at for ranges and months: when it opened, or when it was last closed.
   const when = useCallback((t: OptionTrade) => (dayBy === 'close' ? (t.closedAt ?? t.openedAt) : t.openedAt), [dayBy]);
   const tx = useT();
   const m = tx.summary;
-  const [range, setRange] = useState<Range>('all');
+  const [pickedRange, setRange] = useState<Range>('all');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [quadrant, setQuadrant] = useState<Quadrant | null>(null);
@@ -31,6 +35,9 @@ export function SummaryPage() {
     () => [...new Set(trades.map((t) => nyDate(when(t)).slice(0, 7)))].sort().reverse(),
     [trades, when],
   );
+
+  // A month picked under another account filter may have no trades here: fall back to all.
+  const range = pickedRange.length === 7 && !months.includes(pickedRange) ? 'all' : pickedRange;
 
   const inRange = useMemo(() => {
     if (range === 'all') return trades;
@@ -45,6 +52,14 @@ export function SummaryPage() {
   const s = useMemo(() => summarize(evaluated, dayBy), [evaluated, dayBy]);
   const byTag = useMemo(() => summarizeByTag(evaluated, (id) => notes.get(id)?.tags ?? []), [evaluated, notes]);
   const anyTagged = byTag.some((r) => r.tag !== UNTAGGED);
+  // Per-account split, only in the "all accounts" view with several accounts.
+  const byAccount = useMemo(
+    () =>
+      accounts.length > 1 && accountFilter === ALL_ACCOUNTS
+        ? summarizeByAccount(evaluated, accounts.map((a) => a.id))
+        : [],
+    [evaluated, accounts, accountFilter],
+  );
   const judgedCount = evaluated.filter((e) => e.trade.pnl !== null && e.verdict).length;
   const missing = s.count - judgedCount;
 
@@ -69,6 +84,7 @@ export function SummaryPage() {
       <div className="page-head">
         <h1>{m.title}</h1>
         <div className="head-controls">
+          <AccountPicker />
           <div className="seg-switch" role="group" aria-label={m.dayBy} title={dayBy === 'close' ? m.dayByCloseNote : m.dayByOpenNote}>
             {(['open', 'close'] as const).map((d) => (
               <button
@@ -120,6 +136,39 @@ export function SummaryPage() {
         <Stat label={m.statAvgWin} value={money(s.avgWin)} />
         <Stat label={m.statAvgLoss} value={money(s.avgLoss)} />
       </div>
+
+      {byAccount.length > 0 && (
+        <section className="card">
+          <h2>{tx.accounts.byAccount}</h2>
+          <p className="muted small">{tx.accounts.byAccountNote}</p>
+          <div className="table-scroll">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{tx.accounts.colAccount}</th>
+                  <th>{m.colCount}</th>
+                  <th>{m.colWinRate}</th>
+                  <th>{m.colPnl}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byAccount.map((r) => (
+                  <tr
+                    key={r.accountId}
+                    className={r.accountId === UNKNOWN_ACCOUNT ? 'no-click' : undefined}
+                    onClick={() => r.accountId !== UNKNOWN_ACCOUNT && setAccountFilter(r.accountId)}
+                  >
+                    <td>{accountLabel(r.accountId)}</td>
+                    <td>{r.count}</td>
+                    <td>{ratio(r.winRate)}</td>
+                    <td className={pnlClass(r.pnl)}>{money(r.pnl)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <div className="grid2">
         <section className="card">

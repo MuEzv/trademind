@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { OptionFill } from '../core/types';
 import { db, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings, type TradeNote } from '../db/db';
-import { saveNote } from '../db/repo';
+import { listAccounts, saveNote, type AccountInfo } from '../db/repo';
+import { filterByAccount, resolveAccountFilter } from '../core/account';
 import { setLang, useLang, useT } from '../i18n';
 import { buildTrades, expirationTime, isCashSettled, settlementKey, type OptionTrade } from '../engine/pairing';
 import { ensureSettlements, loadSettlements, type SettlementNeed } from '../market/settlement';
@@ -29,6 +30,14 @@ interface AppState {
   /** Trader's notes and tags, by trade id */
   notes: Map<string, TradeNote>;
   saveNote: (tradeId: string, note: string, tags: string[]) => Promise<void>;
+  /** All accounts, default first (always at least the default account) */
+  accounts: AccountInfo[];
+  reloadAccounts: () => Promise<void>;
+  /** Account filter in effect: 'all' or an existing account id (see resolveAccountFilter) */
+  accountFilter: string;
+  setAccountFilter: (filter: string) => Promise<void>;
+  /** Trades of the filtered account(s). Settlements and verdicts still cover all trades. */
+  visibleTrades: OptionTrade[];
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -45,9 +54,21 @@ export function App() {
   /** Estimated index settlement prices for cash-settled expirations */
   const [settlements, setSettlements] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState<Map<string, TradeNote>>(new Map());
+  const [accounts, setAccounts] = useState<AccountInfo[]>([]);
+
+  const reloadAccounts = useCallback(async () => {
+    setAccounts(await listAccounts());
+  }, []);
 
   const reload = useCallback(async () => {
-    const [f, s, st, n] = await Promise.all([db.fills.toArray(), loadSettings(), loadSettlements(), db.notes.toArray()]);
+    const [f, s, st, n, a] = await Promise.all([
+      db.fills.toArray(),
+      loadSettings(),
+      loadSettlements(),
+      db.notes.toArray(),
+      listAccounts(),
+    ]);
+    setAccounts(a);
     setNotes(new Map(n.map((row) => [row.tradeId, row])));
     setFills(f);
     setSettings(s);
@@ -69,6 +90,13 @@ export function App() {
     () => buildTrades(fills, { feePerContract: settings.feePerContract, settlements }),
     [fills, settings.feePerContract, settlements],
   );
+
+  // Filtering is presentation only: pairing, settlements and verdicts always cover every account.
+  const accountFilter = useMemo(
+    () => resolveAccountFilter(settings.accountFilter, accounts.map((a) => a.id)),
+    [settings.accountFilter, accounts],
+  );
+  const visibleTrades = useMemo(() => filterByAccount(trades, accountFilter), [trades, accountFilter]);
 
   // Positions held to expiration are valued from the underlying: index options at
   // an estimated cash settlement, equity / ETF options at the regular-session close
@@ -124,9 +152,25 @@ export function App() {
     };
   }, [loading, trades, verdicts, settings]);
 
+  const updateSettings = async (s: Settings) => {
+    await saveSettings(s);
+    const verdictInputsChanged =
+      s.thresholdPct !== settings.thresholdPct ||
+      s.afterExitMinutes !== settings.afterExitMinutes ||
+      s.spxSpyRatio !== settings.spxSpyRatio ||
+      s.feePerContract !== settings.feePerContract;
+    setSettings(s);
+    if (verdictInputsChanged) setVerdicts(new Map());
+  };
+
   const value: AppState = {
     fills,
     trades,
+    accounts,
+    reloadAccounts,
+    accountFilter,
+    setAccountFilter: (filter) => updateSettings({ ...settings, accountFilter: filter }),
+    visibleTrades,
     settings,
     verdicts,
     loading,
@@ -142,16 +186,7 @@ export function App() {
         return next;
       });
     },
-    updateSettings: async (s) => {
-      await saveSettings(s);
-      const verdictInputsChanged =
-        s.thresholdPct !== settings.thresholdPct ||
-        s.afterExitMinutes !== settings.afterExitMinutes ||
-        s.spxSpyRatio !== settings.spxSpyRatio ||
-        s.feePerContract !== settings.feePerContract;
-      setSettings(s);
-      if (verdictInputsChanged) setVerdicts(new Map());
-    },
+    updateSettings,
     mergeVerdicts: (m) =>
       setVerdicts((prev) => {
         const next = new Map(prev);

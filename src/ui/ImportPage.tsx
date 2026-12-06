@@ -1,17 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ParseResult } from '../core/types';
 import { nyDate } from '../core/time';
 import { db, type ImportBatch } from '../db/db';
-import { commitImport, countExisting, deleteBatch } from '../db/repo';
+import { commitImport, countExisting, deleteBatch, findInOtherAccounts, type OtherAccountMatch } from '../db/repo';
+import { ALL_ACCOUNTS, knownAccount } from '../core/account';
 import { isWebullExport, parseWebullCsv } from '../parsers/webull';
 import { useApp } from './App';
+import { NewAccountForm, useAccountLabel } from './AccountPicker';
 import { useT } from '../i18n';
 
 interface Preview {
   fileName: string;
+  /** File text, kept so the preview can be re-parsed when the target account changes */
+  text: string;
   batchId: string;
+  /** Account the result was parsed for (fill ids carry the account) */
+  accountId: string;
   result: ParseResult;
   existing: number;
+  /** Same fills already stored in other accounts: a warning only, never blocks the import */
+  others: OtherAccountMatch[];
+}
+
+/** Select value that opens the inline new-account form instead of choosing an account. */
+const NEW_ACCOUNT = '__new__';
+
+async function buildPreview(fileName: string, text: string, batchId: string, accountId: string): Promise<Preview> {
+  const result = parseWebullCsv(text, batchId, accountId);
+  const [existing, others] = await Promise.all([countExisting(result), findInOtherAccounts(result.fills, accountId)]);
+  return { fileName, text, batchId, accountId, result, existing, others };
 }
 
 function groupReasons(list: { reason: string }[]) {
@@ -21,9 +38,20 @@ function groupReasons(list: { reason: string }[]) {
 }
 
 export function ImportPage() {
-  const { reload, openReplay } = useApp();
+  const { reload, openReplay, accounts, settings, updateSettings, accountFilter } = useApp();
   const t = useT();
   const m = t.importPage;
+  const label = useAccountLabel();
+  const multi = accounts.length > 1;
+  // Account for the next file: the last one used (default if it was deleted), then whatever
+  // the open preview was last successfully parsed for. preview.accountId is the source of truth
+  // while a preview is open; this only follows it.
+  const [accountId, setAccountId] = useState(() => knownAccount(settings.importAccountId, accounts.map((a) => a.id)));
+  const [creating, setCreating] = useState(false);
+  /** Account the open preview is being re-parsed for; Import and the select wait for it */
+  const [reparsing, setReparsing] = useState<string | null>(null);
+  /** Bumped by every parse and by commit, so a late parse never replaces a newer state */
+  const parseSeq = useRef(0);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,26 +66,51 @@ export function ImportPage() {
   async function handleFile(file: File) {
     setError(null);
     setPreview(null);
+    setReparsing(null);
+    const seq = ++parseSeq.current;
     try {
       const text = await file.text();
       if (!isWebullExport(text)) {
         setError(m.notWebull);
         return;
       }
-      const batchId = newId();
-      const result = parseWebullCsv(text, batchId);
-      setPreview({ fileName: file.name, batchId, result, existing: await countExisting(result) });
+      const next = await buildPreview(file.name, text, newId(), accountId);
+      if (seq === parseSeq.current) setPreview(next);
     } catch (e) {
       setError(m.readFailed((e as Error).message));
     }
   }
 
-  async function confirm() {
+  /** Switch the target account; an open preview is re-parsed so ids, duplicates and warnings match it. */
+  async function chooseAccount(id: string) {
+    setCreating(false);
     if (!preview) return;
+    const seq = ++parseSeq.current;
+    setError(null);
+    setReparsing(id);
+    try {
+      const next = await buildPreview(preview.fileName, preview.text, preview.batchId, id);
+      if (seq !== parseSeq.current) return;
+      // Only now does the target change: on failure the preview and the select stay on the old account.
+      setPreview(next);
+      setAccountId(id);
+    } catch (e) {
+      if (seq === parseSeq.current) setError(m.readFailed((e as Error).message));
+    } finally {
+      if (seq === parseSeq.current) setReparsing(null);
+    }
+  }
+
+  async function confirm() {
+    if (!preview || reparsing) return;
+    ++parseSeq.current; // a re-parse still in flight must not bring the committed preview back
     setBusy(true);
     try {
-      await commitImport(preview.result, preview.batchId, preview.fileName);
+      await commitImport(preview.result, preview.batchId, preview.fileName, preview.accountId);
       setPreview(null);
+      // Remember the account for next time, and make sure the replay we jump to shows it.
+      const filter = accountFilter === ALL_ACCOUNTS ? ALL_ACCOUNTS : preview.accountId;
+      await updateSettings({ ...settings, importAccountId: preview.accountId, accountFilter: filter });
       await Promise.all([reload(), loadBatches()]);
       const last = preview.result.fills.reduce((m, f) => Math.max(m, f.time), 0);
       if (last) openReplay(nyDate(last));
@@ -118,6 +171,30 @@ export function ImportPage() {
       {preview && r && (
         <section className="card">
           <h2>{m.preview(preview.fileName)}</h2>
+          <div className="account-choice">
+            <label>
+              {t.accounts.importTo}
+              <select
+                value={creating ? NEW_ACCOUNT : (reparsing ?? preview.accountId)}
+                disabled={busy || reparsing !== null}
+                onChange={(e) => (e.target.value === NEW_ACCOUNT ? setCreating(true) : chooseAccount(e.target.value))}
+              >
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {label(a.id)}
+                  </option>
+                ))}
+                <option value={NEW_ACCOUNT}>{t.accounts.newOption}</option>
+              </select>
+            </label>
+            {creating && <NewAccountForm onCreated={(a) => chooseAccount(a.id)} onCancel={() => setCreating(false)} />}
+          </div>
+          {preview.others.map((o) => (
+            <div key={o.accountId} className="warning">
+              <strong>{t.accounts.inOtherAccount(o.count, label(o.accountId))}</strong>
+              <div className="small">{t.accounts.inOtherAccountHint}</div>
+            </div>
+          ))}
           <div className="stats-row">
             <Stat label={m.statRows} value={r.rowCount} />
             <Stat label={m.statFills} value={r.fills.length} />
@@ -142,10 +219,18 @@ export function ImportPage() {
             </details>
           )}
           <div className="actions">
-            <button className="primary" disabled={busy || r.fills.length === 0} onClick={confirm}>
+            <button className="primary" disabled={busy || reparsing !== null || r.fills.length === 0} onClick={confirm}>
               {busy ? m.importing : m.confirm(r.fills.length - preview.existing)}
             </button>
-            <button onClick={() => setPreview(null)}>{t.common.cancel}</button>
+            <button
+              onClick={() => {
+                ++parseSeq.current; // drop any re-parse still in flight
+                setReparsing(null);
+                setPreview(null);
+              }}
+            >
+              {t.common.cancel}
+            </button>
           </div>
         </section>
       )}
@@ -160,6 +245,7 @@ export function ImportPage() {
             <thead>
               <tr>
                 <th>{m.colFile}</th>
+                {multi && <th>{t.accounts.colAccount}</th>}
                 <th>{m.colTime}</th>
                 <th>{m.colRange}</th>
                 <th>{m.colNew}</th>
@@ -171,6 +257,7 @@ export function ImportPage() {
               {batches.map((b) => (
                 <tr key={b.id}>
                   <td>{b.fileName}</td>
+                  {multi && <td>{label(b.accountId)}</td>}
                   <td>{new Date(b.createdAt).toLocaleString()}</td>
                   <td>{b.firstTime ? `${nyDate(b.firstTime)} ~ ${nyDate(b.lastTime!)}` : '—'}</td>
                   <td>{b.newFillCount}</td>

@@ -73,6 +73,28 @@ describe('parseWebullCsv', () => {
     expect(parseWebullCsv(sample, 'b3').fills.map((f) => f.id)).toEqual(r.fills.map((f) => f.id));
   });
 
+  it('keeps the pre-account id form for the default account', () => {
+    for (const f of r.fills) {
+      expect(f.id).toBe(`${f.fingerprint}#${f.occurrence}`);
+      expect(f.accountId).toBe('default');
+    }
+    expect(parseWebullCsv(sample, 'b5', 'default').fills.map((f) => f.id)).toEqual(r.fills.map((f) => f.id));
+  });
+
+  it('prefixes ids for other accounts and keeps the fingerprint', () => {
+    const b = parseWebullCsv(sample, 'b6', 'a-x');
+    expect(b.fills).toHaveLength(r.fills.length);
+    b.fills.forEach((f, i) => {
+      expect(f.accountId).toBe('a-x');
+      expect(f.id).toBe(`a-x~${r.fills[i].id}`);
+      expect(f.fingerprint).toBe(r.fills[i].fingerprint);
+      expect(f.occurrence).toBe(r.fills[i].occurrence);
+    });
+    // the same row in two accounts never shares an id
+    const other = new Set(parseWebullCsv(sample, 'b7', 'a-y').fills.map((f) => f.id));
+    expect(b.fills.filter((f) => other.has(f.id))).toEqual([]);
+  });
+
   it('reports a missing header', () => {
     expect(parseWebullCsv('a,b\n1,2', 'b4').errors[0].row).toBe(0);
   });

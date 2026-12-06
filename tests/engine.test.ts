@@ -7,6 +7,7 @@ import { buildTrades } from '../src/engine/pairing';
 import { judgeTrade } from '../src/engine/verdict';
 import { summarize, timeBucket } from '../src/engine/stats';
 import { nyDateTime } from '../src/core/time';
+import { accountOfTradeId, fillId } from '../src/core/account';
 
 let row = 0;
 function fill(symbol: string, side: Side, quantity: number, price: string, hhmm: string, date = '2026-12-04'): OptionFill {
@@ -27,6 +28,11 @@ function fill(symbol: string, side: Side, quantity: number, price: string, hhmm:
     fingerprint: '',
     occurrence: 1,
   };
+}
+
+/** The same fill, moved into another account (id built the way the parser does). */
+function inAccount(f: OptionFill, accountId: string): OptionFill {
+  return { ...f, accountId, id: fillId(accountId, f.id.replace(/#1$/, ''), 1) };
 }
 
 const CALL = 'SPXW261204C07305000';
@@ -164,6 +170,44 @@ describe('buildTrades', () => {
     expect(closed.pnl).toBe('97.4');
     const [expired] = buildTrades([fill(CALL, 'BUY', 1, '1', '15:00')], { asOf, feePerContract: '0.65' });
     expect(expired.fees).toBe('0.65');
+  });
+
+  it('never pairs fills of different accounts', () => {
+    const trades = buildTrades([inAccount(fill(CALL, 'BUY', 1, '1', '10:00'), 'a-a'), inAccount(fill(CALL, 'SELL', 1, '2', '10:30'), 'a-b')], { asOf });
+    expect(trades).toHaveLength(2);
+    expect(trades.map((t) => [t.accountId, t.direction, t.status])).toEqual([
+      ['a-a', 'LONG', 'EXPIRED'],
+      ['a-b', 'SHORT', 'EXPIRED'],
+    ]);
+    const open = buildTrades([inAccount(fill(LATER, 'BUY', 1, '2', '10:00'), 'a-a'), inAccount(fill(LATER, 'SELL', 1, '3', '10:30'), 'a-b')], { asOf });
+    expect(open.map((t) => t.status)).toEqual(['OPEN', 'OPEN']);
+  });
+
+  it('still pairs within one account', () => {
+    const [t, ...rest] = buildTrades([inAccount(fill(CALL, 'BUY', 1, '1', '10:00'), 'a-a'), inAccount(fill(CALL, 'SELL', 1, '2', '10:30'), 'a-a')], { asOf });
+    expect(rest).toEqual([]);
+    expect(t.accountId).toBe('a-a');
+    expect(t.status).toBe('CLOSED');
+    expect(t.pnl).toBe('100');
+  });
+
+  it('treats fills without an account as default and keeps the old trade id', () => {
+    const buy = fill(CALL, 'BUY', 1, '1', '10:00');
+    const [t] = buildTrades([buy, fill(CALL, 'SELL', 1, '2', '10:30')], { asOf });
+    expect(t.accountId).toBe('default');
+    expect(t.id).toBe(`${CALL}@${buy.time}#${buy.id}`);
+    // the same fill tagged with the default account explicitly gives the same trade
+    const [same] = buildTrades([{ ...buy, accountId: 'default' }, fill(CALL, 'SELL', 1, '2', '10:30')], { asOf });
+    expect(same.id).toBe(t.id);
+  });
+
+  it('can tell the account from a trade id', () => {
+    const sample = readFileSync(new URL('./fixtures/webull_sample.csv', import.meta.url), 'utf8');
+    for (const acc of ['default', 'a-1b2c3d4e']) {
+      const trades = buildTrades(parseWebullCsv(sample, 'b', acc).fills, { asOf });
+      expect(trades.length).toBeGreaterThan(0);
+      for (const t of trades) expect(accountOfTradeId(t.id)).toBe(acc);
+    }
   });
 });
 

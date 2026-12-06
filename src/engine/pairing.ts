@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import type { Bias, Direction, OptionContract, OptionFill } from '../core/types';
 import { nyDateTime } from '../core/time';
+import { accountOf } from '../core/account';
 
 export interface TradeLeg {
   fillId: string;
@@ -27,6 +28,8 @@ export type TradeFlag =
 
 export interface OptionTrade {
   id: string;
+  /** Account the trade's fills belong to; fills of different accounts never pair */
+  accountId: string;
   contract: OptionContract;
   direction: Direction;
   bias: Bias;
@@ -112,6 +115,7 @@ function notional(legs: TradeLeg[]): Decimal {
 }
 
 interface Draft {
+  accountId: string;
   contract: OptionContract;
   direction: Direction;
   entries: TradeLeg[];
@@ -132,7 +136,10 @@ function finalize(d: Draft, status: TradeStatus, feePerContract: Decimal): Optio
   }
   const first = d.entries[0];
   return {
+    // Unchanged by accounts: default-account fill ids keep their old form, so trade ids (and
+    // the notes keyed by them) are byte-identical to before.
     id: `${d.contract.symbol}@${first.time}#${first.fillId}`,
+    accountId: d.accountId,
     contract: d.contract,
     direction: d.direction,
     bias: biasOf(d.direction, d.contract.optionType),
@@ -153,7 +160,7 @@ function finalize(d: Draft, status: TradeStatus, feePerContract: Decimal): Optio
 }
 
 /**
- * Group fills into round-trip trades per contract: a trade starts when the
+ * Group fills into round-trip trades per account and contract: a trade starts when the
  * position leaves zero and ends when it returns to zero. A fill that flips the
  * position is split into a close and a new opening leg.
  */
@@ -162,11 +169,13 @@ export function buildTrades(fills: OptionFill[], opts: PairingOptions = {}): Opt
   const asOf = opts.asOf ?? Date.now();
   const sorted = [...fills].sort((a, b) => a.time - b.time || b.sourceRow - a.sourceRow);
 
+  // Keyed by account + contract so a buy in one account never closes a sell in another.
   const byContract = new Map<string, OptionFill[]>();
   for (const f of sorted) {
-    const list = byContract.get(f.contract.symbol) ?? [];
+    const key = `${accountOf(f)}|${f.contract.symbol}`;
+    const list = byContract.get(key) ?? [];
     list.push(f);
-    byContract.set(f.contract.symbol, list);
+    byContract.set(key, list);
   }
 
   const trades: OptionTrade[] = [];
@@ -193,6 +202,7 @@ export function buildTrades(fills: OptionFill[], opts: PairingOptions = {}): Opt
       if (remaining > 0) {
         if (!draft) {
           draft = {
+            accountId: accountOf(f),
             contract: f.contract,
             direction: sign > 0 ? 'LONG' : 'SHORT',
             entries: [],

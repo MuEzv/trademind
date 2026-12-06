@@ -250,3 +250,35 @@ export function summarizeByTag(items: EvaluatedTrade[], tagsOf: (tradeId: string
     })
     .sort((a, b) => order(a.tag) - order(b.tag) || a.tag.localeCompare(b.tag));
 }
+
+/** Row id for trades whose account has no record (e.g. fills restored without their account). */
+export const UNKNOWN_ACCOUNT = '__unknown__';
+
+export interface AccountRow {
+  /** An account id, or UNKNOWN_ACCOUNT */
+  accountId: string;
+  /** Closed / expired trades */
+  count: number;
+  pnl: number;
+  winRate: number | null;
+}
+
+/**
+ * Trades, P&L and win rate per account, in the order of `accountIds` (every listed account
+ * gets a row, possibly empty). Trades of accounts not listed go into one trailing
+ * UNKNOWN_ACCOUNT row, present only when there are such trades, so the rows always add up
+ * to the total. Each row is summarize() of its trades, so the numbers match what the
+ * summary shows when the filter is set to that account.
+ */
+export function summarizeByAccount(items: EvaluatedTrade[], accountIds: string[]): AccountRow[] {
+  const groups = new Map<string, EvaluatedTrade[]>(accountIds.map((id) => [id, []]));
+  const unknown: EvaluatedTrade[] = [];
+  for (const e of items) (groups.get(e.trade.accountId) ?? unknown).push(e);
+  const row = (accountId: string, list: EvaluatedTrade[]): AccountRow => {
+    const s = summarize(list);
+    return { accountId, count: s.count, pnl: s.totalPnl, winRate: s.winRate };
+  };
+  const rows = accountIds.map((id) => row(id, groups.get(id)!));
+  if (unknown.length) rows.push(row(UNKNOWN_ACCOUNT, unknown));
+  return rows;
+}

@@ -19,9 +19,11 @@ export interface OptionContract {
 }
 
 export interface OptionFill {
-  /** Stable id used for de-duplication: fingerprint#occurrence */
+  /** Stable id used for de-duplication, built only by fillId() in core/account.ts */
   id: string;
   batchId: string;
+  /** Owning account. Always set after the v6 migration; optional for old backups and tests. */
+  accountId?: string;
   sourceRow: number;
   contract: OptionContract;
   side: Side;

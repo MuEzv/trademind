@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import Decimal from 'decimal.js';
 import type { OptionFill, ParseIssue, ParseResult, Side } from '../core/types';
 import { toNyIso, wallTimeToUtc } from '../core/time';
+import { DEFAULT_ACCOUNT_ID, fillId } from '../core/account';
 import { parseOccSymbol } from './occ';
 import { tr } from '../i18n';
 
@@ -67,9 +68,11 @@ function parseDecimal(raw: string): Decimal | null {
 /**
  * Parse a Webull options order-history CSV. Webull exports one row per order
  * (partial fills merged into 已成交 / 成交均价), so each order with a filled
- * quantity > 0 becomes one OptionFill.
+ * quantity > 0 becomes one OptionFill. The export has no account column, so the caller
+ * says which account the file belongs to; the fingerprint stays account-free so the same
+ * file imported into two accounts can be detected.
  */
-export function parseWebullCsv(text: string, batchId: string): ParseResult {
+export function parseWebullCsv(text: string, batchId: string, accountId: string = DEFAULT_ACCOUNT_ID): ParseResult {
   const parsed = Papa.parse<string[]>(stripBom(text), { skipEmptyLines: 'greedy' });
   const [header = [], ...rows] = parsed.data;
   const result: ParseResult = {
@@ -115,8 +118,9 @@ export function parseWebullCsv(text: string, batchId: string): ParseResult {
     occurrences.set(fingerprint, occurrence);
 
     const fill: OptionFill = {
-      id: `${fingerprint}#${occurrence}`,
+      id: fillId(accountId, fingerprint, occurrence),
       batchId,
+      accountId,
       sourceRow: row,
       contract,
       side,

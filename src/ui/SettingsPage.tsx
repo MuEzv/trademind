@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { Settings } from '../db/db';
-import { clearAll, exportAll, importAll } from '../db/repo';
+import {
+  accountName,
+  accountStats,
+  clearAll,
+  countAccountNotes,
+  deleteAccount,
+  exportAll,
+  importAll,
+  renameAccount,
+  type AccountInfo,
+} from '../db/repo';
 import { MarketDataError, fetchAlpacaMinuteBars } from '../market/alpaca';
 import {
   clearAlpacaCredentials,
@@ -10,7 +20,12 @@ import {
   type AlpacaCredentials,
 } from '../market/credentials';
 import { LangSwitch, useApp } from './App';
-import { tr, useT } from '../i18n';
+import { NewAccountForm } from './AccountPicker';
+import { filterAfterDelete } from '../core/account';
+import { tr, useT, type Messages } from '../i18n';
+
+/** A status line rendered in the current language, so it follows a language switch. */
+type Say = ((t: Messages) => string) | null;
 
 function lastWeekday(): string {
   const d = new Date(Date.now() - 86_400_000);
@@ -154,18 +169,194 @@ function AlpacaKeyCard() {
   );
 }
 
+/** Pending delete: the account and how many of its notes exist (asked before showing the dialog). */
+interface DeleteAsk {
+  account: AccountInfo;
+  notes: number;
+  deleteNotes: boolean;
+}
+
+function AccountsCard() {
+  const { accounts, reload, reloadAccounts, settings, setAccountFilter, fills } = useApp();
+  const t = useT();
+  const m = t.accounts;
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [ask, setAsk] = useState<DeleteAsk | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<Say>(null);
+  // Wrapped: a function passed straight to a state setter would be called as an updater.
+  const say = (f: Say) => setStatus(() => f);
+
+  // Fill counts follow imports, restores and deletes (all of which change the fills list).
+  useEffect(() => {
+    accountStats().then(setCounts);
+  }, [fills, accounts]);
+
+  function reset() {
+    setEditing(null);
+    setCreating(false);
+    setAsk(null);
+    setError(null);
+  }
+
+  async function saveRename() {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await renameAccount(editing.id, editing.name);
+      await reloadAccounts();
+      setEditing(null);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function askDelete(account: AccountInfo) {
+    reset();
+    say(null);
+    const notes = await countAccountNotes(account.id);
+    setAsk({ account, notes, deleteNotes: true });
+  }
+
+  async function doDelete() {
+    if (!ask) return;
+    setBusy(true);
+    try {
+      await deleteAccount(ask.account.id, { deleteNotes: ask.notes > 0 && ask.deleteNotes });
+      const remaining = accounts.filter((a) => a.id !== ask.account.id).map((a) => a.id);
+      const filter = filterAfterDelete(settings.accountFilter, ask.account.id, remaining);
+      if (filter !== settings.accountFilter) await setAccountFilter(filter);
+      await reload();
+      const name = ask.account.name ?? ''; // only non-default accounts can be deleted, and they always have a name
+      say((tt) => tt.accounts.deleted(name));
+      setAsk(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>{m.cardTitle}</h2>
+      <p className="muted small">{m.cardIntro}</p>
+      <div className="table-scroll">
+        <table className="table accounts-table">
+          <tbody>
+            {accounts.map((a) => (
+              <tr key={a.id}>
+                <td>
+                  {editing?.id === a.id ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      maxLength={40}
+                      aria-label={m.rename}
+                      value={editing.name}
+                      onChange={(e) => setEditing({ id: a.id, name: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveRename();
+                        else if (e.key === 'Escape') reset();
+                      }}
+                    />
+                  ) : (
+                    <span title={a.isDefault ? m.defaultHint : undefined}>{accountName(a, t)}</span>
+                  )}
+                </td>
+                <td className="muted">{m.fills(counts[a.id] ?? 0)}</td>
+                <td className="row-actions">
+                  {editing?.id === a.id ? (
+                    <>
+                      <button className="link" disabled={busy} onClick={saveRename}>{t.common.save}</button>
+                      <button className="link" disabled={busy} onClick={reset}>{t.common.cancel}</button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        className="link"
+                        onClick={() => {
+                          reset();
+                          setEditing({ id: a.id, name: accountName(a, t) });
+                        }}
+                      >
+                        {m.rename}
+                      </button>
+                      {!a.isDefault && (
+                        <button className="link danger" onClick={() => askDelete(a)}>{t.common.delete}</button>
+                      )}
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {ask && (
+        <div className="confirm-box">
+          <p>{m.confirmDelete(accountName(ask.account, t), counts[ask.account.id] ?? 0)}</p>
+          {ask.notes > 0 && (
+            <label className="check">
+              <input type="checkbox" checked={ask.deleteNotes} onChange={(e) => setAsk({ ...ask, deleteNotes: e.target.checked })} />{' '}
+              {m.deleteNotes(ask.notes)}
+            </label>
+          )}
+          <div className="actions">
+            <button className="danger" disabled={busy} onClick={doDelete}>{m.confirmDeleteButton}</button>
+            <button disabled={busy} onClick={() => setAsk(null)}>{t.common.cancel}</button>
+          </div>
+        </div>
+      )}
+
+      {creating ? (
+        <NewAccountForm
+          onCreated={(a) => {
+            setCreating(false);
+            say((tt) => tt.accounts.created(a.name));
+          }}
+          onCancel={() => setCreating(false)}
+        />
+      ) : (
+        <div className="actions">
+          <button
+            onClick={() => {
+              reset();
+              say(null);
+              setCreating(true);
+            }}
+          >
+            {m.add}
+          </button>
+        </div>
+      )}
+      {error && <p className="small form-error">{error}</p>}
+      {status && <p className="small">{status(t)}</p>}
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const { settings, updateSettings, reload } = useApp();
   const t = useT();
   const m = t.settings;
   const [draft, setDraft] = useState<Settings>(settings);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<Say>(null);
+  const say = (f: Say) => setMsg(() => f);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...draft, [k]: v });
 
   async function save() {
-    await updateSettings(draft);
-    setMsg(t.common.saved);
+    // The accounts card can change these while the draft is open; keep the live values.
+    await updateSettings({ ...draft, accountFilter: settings.accountFilter, importAccountId: settings.importAccountId });
+    say((tt) => tt.common.saved);
   }
 
   async function doExport() {
@@ -181,9 +372,10 @@ export function SettingsPage() {
     try {
       const n = await importAll(await file.text());
       await reload();
-      setMsg(m.restored(n));
+      say((tt) => tt.settings.restored(n));
     } catch (e) {
-      setMsg(m.restoreFailed((e as Error).message));
+      const message = (e as Error).message;
+      say((tt) => tt.settings.restoreFailed(message));
     }
   }
 
@@ -191,7 +383,7 @@ export function SettingsPage() {
     if (!window.confirm(m.confirmClear)) return;
     await clearAll();
     await reload();
-    setMsg(m.cleared);
+    say((tt) => tt.settings.cleared);
   }
 
   return (
@@ -207,6 +399,8 @@ export function SettingsPage() {
       </section>
 
       <AlpacaKeyCard />
+
+      <AccountsCard />
 
       <section className="card form">
         <h2>{m.calcTitle}</h2>
@@ -256,7 +450,7 @@ export function SettingsPage() {
           <button className="danger" onClick={doClear}>{m.clearAll}</button>
         </div>
       </section>
-      {msg && <p className="small">{msg}</p>}
+      {msg && <p className="small">{msg(t)}</p>}
     </div>
   );
 }
