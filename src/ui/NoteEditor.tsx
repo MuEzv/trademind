@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTION_TAGS } from '../engine/stats';
+import { EMOTION_TAGS, FLOW_TAGS, withFlowTag } from '../engine/stats';
 import { useApp } from './App';
 import { useT } from '../i18n';
 import { tagLabel } from './format';
 
 /**
- * One-line note and emotion tags for a trade. Tags save on tap; the note saves
+ * One-line note, emotion tags and a flow tag (with / against / didn't check the options flow,
+ * at most one) for a trade. Tags save on tap; the note saves
  * when the field loses focus or after a short pause in typing.
  */
 export function NoteEditor({ tradeId }: { tradeId: string }) {
@@ -41,6 +42,11 @@ export function NoteEditor({ tradeId }: { tradeId: string }) {
     persist(text, next);
   }
 
+  // Flow tags are exclusive: picking one replaces the other, tapping the current one clears it.
+  function pickFlow(tag: string) {
+    persist(text, withFlowTag(tags, tags.includes(tag) ? null : tag));
+  }
+
   return (
     <div className="note-editor" onClick={(e) => e.stopPropagation()}>
       <div className="note-tags" role="group" aria-label={t.notes.group}>
@@ -51,6 +57,22 @@ export function NoteEditor({ tradeId }: { tradeId: string }) {
             className={`tag-chip ${tags.includes(tag) ? 'on' : ''}`}
             aria-pressed={tags.includes(tag)}
             onClick={() => toggle(tag)}
+          >
+            {tagLabel(tag)}
+          </button>
+        ))}
+      </div>
+      <div className="note-tags" role="group" aria-label={t.notes.flowGroup}>
+        <span className="note-tags-label muted small" title={t.notes.flowHint}>
+          {t.notes.flowGroup}
+        </span>
+        {FLOW_TAGS.map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            className={`tag-chip ${tags.includes(tag) ? 'on' : ''}`}
+            aria-pressed={tags.includes(tag)}
+            onClick={() => pickFlow(tag)}
           >
             {tagLabel(tag)}
           </button>

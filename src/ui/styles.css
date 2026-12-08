@@ -160,7 +160,8 @@ main { min-height: calc(100vh - 100px); }
 /* ---------- Notes & emotion tags ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .note-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.note-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.note-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.note-tags-label { margin-right: 2px; cursor: help; }
 .tag-chip { padding: 4px 12px; border-radius: 999px; font-size: 13px; background: var(--panel-2); color: var(--muted); }
 .tag-chip.on { background: rgba(91, 141, 239, 0.18); border-color: var(--accent); color: #c8d8fb; }
 .tag-chip.static { padding: 1px 8px; font-size: 11px; border: 1px solid var(--accent); }

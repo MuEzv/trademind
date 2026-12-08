@@ -211,6 +211,23 @@ export function summarize(items: EvaluatedTrade[], dayBy: DayBy = 'open'): Summa
 export const EMOTION_TAGS = ['计划内', '冲动', '追涨', '报复性交易', '犹豫'] as const;
 export const UNTAGGED = '未标记';
 
+/**
+ * Whether the trade went with or against the options flow the trader was watching
+ * (any service: net premium, HIRO, …). Self-reported, at most one per trade; stored in
+ * the same `tags` list as the emotion tags, so no schema change. Lets the summary show
+ * whether watching flow actually helps this trader.
+ */
+export const FLOW_TAGS = ['顺flow', '逆flow', '没看flow'] as const;
+export type TagGroup = 'emotion' | 'flow';
+
+export const isFlowTag = (tag: string) => (FLOW_TAGS as readonly string[]).includes(tag);
+
+/** Tags with the flow tag replaced by `flow` (null clears it); other tags keep their order. */
+export function withFlowTag(tags: string[], flow: string | null): string[] {
+  const rest = tags.filter((t) => !isFlowTag(t));
+  return flow ? [...rest, flow] : rest;
+}
+
 export interface TagRow extends AccuracyBucket {
   tag: string;
   wins: number;
@@ -219,10 +236,17 @@ export interface TagRow extends AccuracyBucket {
 }
 
 /**
- * P&L, win rate and direction accuracy per tag. A trade with several tags counts
- * under each; trades with none go under 未标记. Tags with no trades are left out.
+ * P&L, win rate and direction accuracy per tag of one group (emotion tags, or flow tags).
+ * A trade with several tags of the group counts under each; trades with none go under
+ * 未标记. Tags with no trades are left out.
  */
-export function summarizeByTag(items: EvaluatedTrade[], tagsOf: (tradeId: string) => string[]): TagRow[] {
+export function summarizeByTag(
+  items: EvaluatedTrade[],
+  tagsOf: (tradeId: string) => string[],
+  group: TagGroup = 'emotion',
+): TagRow[] {
+  const known: readonly string[] = group === 'flow' ? FLOW_TAGS : EMOTION_TAGS;
+  const inGroup = (t: string) => (group === 'flow' ? isFlowTag(t) : !isFlowTag(t));
   const rows = new Map<string, TagRow>();
   const row = (tag: string) => {
     if (!rows.has(tag)) rows.set(tag, { tag, wins: 0, winRate: null, ...emptyBucket() });
@@ -231,7 +255,7 @@ export function summarizeByTag(items: EvaluatedTrade[], tagsOf: (tradeId: string
   for (const e of items) {
     if (e.trade.pnl === null) continue;
     const pnl = Number(e.trade.pnl);
-    const tags = tagsOf(e.trade.id);
+    const tags = tagsOf(e.trade.id).filter(inGroup);
     for (const tag of tags.length ? tags : [UNTAGGED]) {
       const r = row(tag);
       add(r, e, pnl);
@@ -239,7 +263,7 @@ export function summarizeByTag(items: EvaluatedTrade[], tagsOf: (tradeId: string
     }
   }
   const order = (t: string) => {
-    const i = (EMOTION_TAGS as readonly string[]).indexOf(t);
+    const i = known.indexOf(t);
     return t === UNTAGGED ? 1000 : i === -1 ? 500 : i;
   };
   return [...rows.values()]

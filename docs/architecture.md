@@ -46,7 +46,7 @@
 | `settings` | 1 | 设置 | 是 |
 | `secrets` | 2 | Alpaca key | **否**（故意排除） |
 | `settlements` | 3 | 指数到期结算价估算 | 否（可重新估算） |
-| `notes` | 4 | 交易笔记和情绪标签 | 是 |
+| `notes` | 4 | 交易笔记、情绪标签和期权 flow 标签（同存在 `tags` 里） | 是 |
 | `ratios` | 5 | 每天的 SPX/SPY 比例估算（键为 SPX + 日期） | 否（可重新估算） |
 | `accounts` | 6 | 账户（id 随机、永不改；名字可改）。默认账户 `default` 是虚拟的，改名后才写入记录。v6 同时给 `fills`、`batches` 加 `accountId` 索引并把旧数据标为 `default`，主键不变 | 是 |
 

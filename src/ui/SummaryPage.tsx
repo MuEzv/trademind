@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { nyDate } from '../core/time';
 import type { Quadrant } from '../engine/verdict';
 import type { OptionTrade } from '../engine/pairing';
-import { summarize, summarizeByAccount, summarizeByTag, UNKNOWN_ACCOUNT, type AccuracyBucket, type DayRow } from '../engine/stats';
+import { summarize, summarizeByAccount, summarizeByTag, UNKNOWN_ACCOUNT, type AccuracyBucket, type DayRow, type TagRow } from '../engine/stats';
 import { evaluateAll } from '../market/evaluate';
 import { useApp } from './App';
 import { Stat } from './ImportPage';
@@ -51,7 +51,7 @@ export function SummaryPage() {
   const evaluated = useMemo(() => inRange.map((trade) => ({ trade, verdict: verdicts.get(trade.id) ?? null })), [inRange, verdicts]);
   const s = useMemo(() => summarize(evaluated, dayBy), [evaluated, dayBy]);
   const byTag = useMemo(() => summarizeByTag(evaluated, (id) => notes.get(id)?.tags ?? []), [evaluated, notes]);
-  const anyTagged = byTag.some((r) => r.tag !== UNTAGGED);
+  const byFlow = useMemo(() => summarizeByTag(evaluated, (id) => notes.get(id)?.tags ?? [], 'flow'), [evaluated, notes]);
   // Per-account split, only in the "all accounts" view with several accounts.
   const byAccount = useMemo(
     () =>
@@ -231,42 +231,8 @@ export function SummaryPage() {
         </section>
       </div>
 
-      <section className="card">
-        <h2>{m.byTag}</h2>
-        {anyTagged ? (
-          <>
-            <p className="muted small">{m.byTagNote}</p>
-            <div className="table-scroll">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th />
-                    <th>{m.colCount}</th>
-                    <th>{m.colWinRate}</th>
-                    <th>{m.colDirAccuracy}</th>
-                    <th>{m.colPnl}</th>
-                    <th>{m.colAvg}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {byTag.map((r) => (
-                    <tr key={r.tag}>
-                      <td>{tagLabel(r.tag)}</td>
-                      <td>{r.count}</td>
-                      <td>{ratio(r.winRate)}</td>
-                      <td>{ratio(r.accuracy)}</td>
-                      <td className={pnlClass(r.pnl)}>{money(r.pnl)}</td>
-                      <td className={pnlClass(r.pnl)}>{money(r.count ? r.pnl / r.count : null)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        ) : (
-          <p className="muted small">{m.byTagEmpty}</p>
-        )}
-      </section>
+      <TagTable title={m.byTag} note={m.byTagNote} empty={m.byTagEmpty} rows={byTag} />
+      <TagTable title={m.byFlow} note={m.byFlowNote} empty={m.byFlowEmpty} rows={byFlow} />
 
       <section className="card">
         <h2>{m.calendar}</h2>
@@ -369,5 +335,49 @@ function Calendar({ days, onPick }: { days: DayRow[]; onPick: (d: string) => voi
         );
       })}
     </div>
+  );
+}
+
+/** P&L, win rate and direction accuracy per tag of one group; a hint instead while nothing is tagged. */
+function TagTable({ title, note, empty, rows }: { title: string; note: string; empty: string; rows: TagRow[] }) {
+  const m = useT().summary;
+  const anyTagged = rows.some((r) => r.tag !== UNTAGGED);
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      {anyTagged ? (
+        <>
+          <p className="muted small">{note}</p>
+          <div className="table-scroll">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th />
+                  <th>{m.colCount}</th>
+                  <th>{m.colWinRate}</th>
+                  <th>{m.colDirAccuracy}</th>
+                  <th>{m.colPnl}</th>
+                  <th>{m.colAvg}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.tag}>
+                    <td>{tagLabel(r.tag)}</td>
+                    <td>{r.count}</td>
+                    <td>{ratio(r.winRate)}</td>
+                    <td>{ratio(r.accuracy)}</td>
+                    <td className={pnlClass(r.pnl)}>{money(r.pnl)}</td>
+                    <td className={pnlClass(r.pnl)}>{money(r.count ? r.pnl / r.count : null)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <p className="muted small">{empty}</p>
+      )}
+    </section>
   );
 }
